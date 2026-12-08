@@ -190,14 +190,12 @@ function gate() {
         <button class="mjbtn wide" id="gReg">سجّل طالبًا أو طالبة، واختر مقرئك</button>
         <button class="mjbtn wide" id="gApp">تقدّم مقرئًا أو مقرئة: اطلب الاعتماد من اللجنة</button>
         <button class="mjlink" id="gBrowse">تصفّح المقرئين المعتمدين</button>
-        <button class="mjdonate" id="mjDonate">ادعم استمرار المشروع</button>
         <p class="mjnote">نموذج تجريبي: البيانات على هذا الجهاز وحده. المقرئون الموجودون أسماء تجريبية، ورقمهم السري ${AR(DEMO_PIN)}، ويُدخل كلٌّ منهم برقم إقرائه.</p>`,
     bind: b => {
       b.querySelectorAll('[data-lv]').forEach(x => x.onclick = () => go(login, x.dataset.lv));
       b.querySelector('#gReg').onclick = () => go(regStudent);
       b.querySelector('#gApp').onclick = () => go(apply);
       b.querySelector('#gBrowse').onclick = () => go(browse, 'm');
-      b.querySelector('#mjDonate').onclick = () => go(donate);
     },
   };
 }
@@ -255,9 +253,7 @@ const acctBar = () => {
 };
 function bindAcct(b) {
   b.querySelector('#mjOut').onclick = () => { setSess(null); restart(gate); };
-  const dn = b.querySelector('#mjDonate'); if (dn) dn.onclick = () => go(donate);
 }
-const donateBtn = '<button class="mjdonate" id="mjDonate">ادعم استمرار المشروع</button>';
 
 function tCard(t, sid) {
   const n = rates(t.id).length, j = sid && joinOf(sid, t.id);
@@ -285,7 +281,7 @@ function ownerHome() {
       + `<h3>المقرئون</h3>` + allT().filter(t => t.status !== 'no').map(t => card(`<div class="mjrow"><b>${esc(t.name)}</b><span class="mjno2">${AR(t.no)}</span></div>
           <div class="mjmuted">${secName(t.sec)} · ${t.status === 'ok' ? 'معتمد' : t.status === 'off' ? 'موقوف' : 'بانتظار اللجنة'}${t.demo ? ' · تجريبي' : ''}</div>`)).join('')
       + card('<b>خصائص صاحب المشروع</b><div class="mjmuted">تُتفق لاحقًا، ولا يطّلع عليها غير صاحب المشروع.</div>')
-      + `<button class="mjbtn wide ghost" id="owReset">امسح بيانات التجربة كلها</button>` + donateBtn,
+      + `<button class="mjbtn wide ghost" id="owReset">امسح بيانات التجربة كلها</button>`,
     bind: b => {
       bindAcct(b);
       let sec = 'm';
@@ -322,7 +318,7 @@ async function committeeHome() {
   return {
     title: 'لجنة الاعتماد · ' + secName(sec),
     html: acctBar() + `<p class="mjlead">تستمع اللجنة إلى تلاوة المتقدم، وتتحقق من الإجازة وسندها، ثم تعتمد أو تعتذر. ولا يدخل المقرئ ولا تظهر صفحته للطلاب إلا بعد الاعتماد.</p>`
-      + `<h3>طلبات الاعتماد</h3>` + (items.join('') || '<div class="mjmuted">لا طلبات في هذا القسم.</div>') + donateBtn,
+      + `<h3>طلبات الاعتماد</h3>` + (items.join('') || '<div class="mjmuted">لا طلبات في هذا القسم.</div>'),
     bind: b => {
       bindAcct(b);
       b.querySelectorAll('[data-ok]').forEach(x => x.onclick = () => {
@@ -353,7 +349,7 @@ function teacherHome() {
             <div class="mjmuted">${AR(subs.filter(x => x.sid === s.id).length)} تسميع، صُحِّح منها ${AR(ds.length)}</div>
             <div class="mjtrend">${ds.map(x => `<span class="g${GRADES.indexOf(x.grade)}" title="${esc(x.grade)}"></span>`).join('')}</div>`);
         }).join('') || '<div class="mjmuted">لا طلاب بعد.</div>')
-      + `<h3>ما يراه الطلاب</h3>` + tCard(t) + donateBtn,
+      + `<h3>ما يراه الطلاب</h3>` + tCard(t),
     bind: b => {
       bindAcct(b);
       b.querySelectorAll('[data-acc]').forEach(x => x.onclick = () => {
@@ -385,7 +381,7 @@ function studentHome() {
       + (mine.length ? `<h3>${fem(sec) ? 'مقرئاتي' : 'مقرئيّ'}</h3>` + mine.map(t => tCard(t, s.id)).join('') : '')
       + `<h3>${fem(sec) ? 'المقرئات المعتمدات' : 'المقرئون المعتمدون'}</h3>
         <select id="mjFilt" class="mjsel"><option value="">كل الروايات</option>${RIWAYAT.map(r => `<option ${r === filt ? 'selected' : ''}>${r}</option>`).join('')}</select>`
-      + ts.filter(t => !filt || t.riwaya === filt).map(t => tCard(t, s.id)).join('') + donateBtn,
+      + ts.filter(t => !filt || t.riwaya === filt).map(t => tCard(t, s.id)).join(''),
     bind: b => {
       bindAcct(b);
       b.querySelectorAll('[data-t]').forEach(x => x.onclick = () => go(profile, x.dataset.t));
@@ -584,16 +580,6 @@ function apply(sec0) {
         go(doneMsg, `أُرسل طلبك إلى اللجنة. رقم الإقراء المحجوز لك: <b class="mjbigno">${AR(no)}</b><br>احفظه، وتدخل به مع رقمك السري بعد اعتماد اللجنة.`);
       };
     },
-  };
-}
-
-// ---------- الدعم ----------
-function donate() {
-  return {
-    title: 'ادعم استمرار المشروع',
-    html: `<p class="mjlead">«مجالس الإقراء» مجانية للمقرئين والطلاب، ولا يُطلب من أحد مال مقابل الإقراء أو الاعتماد أو أي ميزة.</p>
-      <p class="mjlead">ومن أحبّ أن يُسهم في تكاليف السيرفرات واستمرار التطوير فله ذلك اختيارًا، ولا يرتبط الدعم بأي ميزة ولا يقدَّم الداعم على غيره.</p>
-      <div class="mjcard mjmuted">طريقة الدعم (حساب أو رابط) يحددها صاحب المشروع، وتظهر هنا.</div>`,
   };
 }
 
