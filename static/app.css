@@ -508,3 +508,17 @@ i.mu-start { background: rgb(var(--mu-start)); } i.mu-mid { background: rgb(var(
   .hsearch { width: 25px; }
   .hsearch svg { width: 20px; height: 20px; }
 }
+
+/* مجالس الإقراء: الدخول بالمستويات */
+.mjgate .mjbig { padding: 12px; font-size: 23px; margin: 8px 0; }
+.mjbig.owner { background: #F4EFE3; color: #6B4E16; border-color: #D9CBA9; }
+.mjseg { display: flex; gap: 6px; margin: 4px 0 10px; }
+.mjseg button { flex: 1; font-size: 19px; padding: 6px; border-radius: 10px; border: 1px solid #c9d3d8; background: #fff; }
+.mjseg button.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.mjacct { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 18px; color: var(--accent); background: #EAF3EF; border-radius: 10px; padding: 6px 10px; }
+.mjacct button { font-size: 17px; color: #7A2430; text-decoration: underline; }
+.mjtable { overflow-x: auto; }
+.mjtable table { border-collapse: collapse; width: 100%; font-size: 17px; background: #fff; }
+.mjtable th, .mjtable td { border: 1px solid rgba(31,92,74,.16); padding: 4px 6px; text-align: center; }
+.mjtable th { color: var(--muted); font-weight: 600; }
+.mjbigno { display: inline-block; font-size: 34px; color: var(--accent); margin: 6px 0; }
