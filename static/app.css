@@ -492,3 +492,19 @@ i.mu-start { background: rgb(var(--mu-start)); } i.mu-mid { background: rgb(var(
 .mjtrend { display: flex; gap: 4px; margin-top: 6px; }
 .mjtrend span { width: 18px; height: 18px; border-radius: 4px; }
 .mjtrend .g0 { background: #2E7D4F; } .mjtrend .g1 { background: #7CB342; } .mjtrend .g2 { background: #F0A020; } .mjtrend .g3 { background: #C0392B; }
+
+/* الشاشات الضيقة: زر «مجالس الإقراء» زاد الشريط العلوي زرًّا، فتُضغط الأزرار والمسافات ليبقى اسم السورة والصفحة والجزء ظاهرة */
+@media (max-width: 480px) {
+  #top { gap: 3px; padding-left: 8px; padding-right: 8px; }
+  .hcell { font-size: 19px; }
+  .hsearch { width: 28px; }
+  .hsearch svg { width: 22px; height: 22px; }
+  .hmode { font-size: 17px; padding: 0 5px; height: 26px; }
+  .hlight { width: 22px; }
+  .hlight svg { width: 18px; height: 18px; }
+}
+@media (max-width: 370px) {
+  .hcell { font-size: 17px; }
+  .hsearch { width: 25px; }
+  .hsearch svg { width: 20px; height: 20px; }
+}
