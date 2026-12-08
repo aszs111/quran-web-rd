@@ -2,7 +2,7 @@
 const VERSION = '__BUILD__';
 // مخزن الخطوط والصور باسم الطبعة: تغيير الطبعة (١٤٠٥ ← ١٤٤١) يحذف خطوط الطبعة القديمة وصورها من الأجهزة
 const SHELL = `rd-shell-${VERSION}`, DATA = 'rd-data-1441';   // rd-: كي لا يحذف أحد المواقع مخازن الآخر
-const SHELL_FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'fonts/markazi.woff2', 'fonts/bsml.ttf', 'icons/crown.png',
+const SHELL_FILES = ['./', 'index.html', 'app.css', 'app.js', 'majalis.js', 'manifest.webmanifest', 'fonts/markazi.woff2', 'fonts/bsml.ttf', 'icons/crown.png',
   'data/mushaf.json', 'data/text.json', 'fonts/hafs.woff2', 'data/surahs.json', 'data/ayah_counts.json', 'data/line_widths.json', 'data/page_stroke.json'];
 
 self.addEventListener('install', e => {
