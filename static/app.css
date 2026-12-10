@@ -522,3 +522,7 @@ i.mu-start { background: rgb(var(--mu-start)); } i.mu-mid { background: rgb(var(
 .mjtable th, .mjtable td { border: 1px solid rgba(31,92,74,.16); padding: 4px 6px; text-align: center; }
 .mjtable th { color: var(--muted); font-weight: 600; }
 .mjbigno { display: inline-block; font-size: 34px; color: var(--accent); margin: 6px 0; }
+
+/* أقسام تُفتح وتُطوى في لوحات المجالس */
+#maj details.mjcard > summary { cursor: pointer; font-weight: 600; color: #1F5C4A; }
+#maj details.mjcard[open] > summary { margin-bottom: 8px; }
