@@ -1,87 +1,66 @@
 'use strict';
-/* مجالس الإقراء — نموذج تجريبي للواجهة.
-   قناة بين المقرئين المعتمدين والطلاب، والدخول بأربعة مستويات، لكلٍّ رقم سري ولا يدخل أحد إلا بعد اعتماده:
-   ١. صاحب المشروع: لا زر له في الشاشات؛ يدخل من رابطه الخاص (?owner أو #owner)، ويضبط رقمه السري أول مرة،
-      ويضيف أعضاء اللجنة ويرى كل شيء. وخصائصه الخاصة تُتفق لاحقًا.
-   ٢. اللجنة: يضيف صاحبُ المشروع العضوَ برقم ورقم سري، ولكل قسم لجنته؛ تعتمد المقرئين وتمنحهم «رقم إقراء».
+/* مجالس الإقراء — مربوطة بسيرفر «مثاني» (aszs111/mathani-server).
+   ملف واحد مشترك بين quran-web-rd (العربية) وquran-web-rd-idn (إندونيسيا)؛ أي تعديل يُنسخ إلى المستودعين كما هو.
+   النسخة تُعرف من بادئة التخزين SP: idn: = إندونيسيا، وإلا العربية. ولكل نسخة بياناتها على السيرفر (/api/rd و/api/idn).
+   الدخول بأربعة مستويات، لكلٍّ رقم سري، ولا يدخل أحد إلا بعد اعتماده:
+   ١. صاحب المشروع: لا زر له؛ يدخل من رابطه الخاص (?owner أو #owner). رقمه السري يُضبط في السيرفر (السر OWNER_PIN).
+   ٢. اللجنة: يضيف صاحبُ المشروع العضوَ برقم ورقم سري، ولكل قسم لجنته؛ تعتمد المقرئين.
    ٣. المقرئ: يتقدم برقم سري يختاره، فيُحجز له رقم إقراء، ولا يدخل إلا بعد اعتماد اللجنة.
    ٤. الطالب: يسجّل ويختار مقرئه ورقمًا سريًّا، فيُعطى رقم طالب، ولا يدخل إلا بعد قبول المقرئ.
-   القسمان (رجال/نساء) منفصلان، ويأخذ كل حساب قسمه من تسجيله.
-   كل شيء محفوظ على هذا الجهاز وحده (store بالمفتاح maj2، والتسجيلات في IndexedDB)، والأرقام السرية مخزنة بصمةً (SHA-256) لا نصًّا.
-   لا سيرفر بعد: الحماية الحقيقية تأتي حين يُربط بالسيرفر. */
+   المشروع مجاني، بلا خيار دعم مادي (قرار صاحب التطبيق).
+   الترجمة: كل نص ظاهر يمر بـ tr()، وهي T() من i18n.js إن وُجدت (نسخة إندونيسيا)، وترجمته في majalis-i18n.js. */
 (() => {
 const q = s => document.querySelector(s);
+const tr = typeof T === 'function' ? T : (s, ...a) => String(s).replace(/\{(\d)\}/g, (m, i) => a[i]);
+const LANG = typeof UL !== 'undefined' ? UL : 'ar';
+const DIR = typeof UDIR !== 'undefined' ? UDIR : 'rtl';
+const ARC_ = typeof ARC !== 'undefined' ? ARC : ' translate="no"';
+const ED = typeof SP !== 'undefined' && SP === 'idn:' ? 'idn' : 'rd';
+const API = (store.get('majApi', null) || 'https://77-216-242-9.sslip.io/api/') + ED + '/';
 const RIWAYAT = ['حفص عن عاصم', 'شعبة عن عاصم', 'ورش عن نافع', 'قالون عن نافع', 'الدوري عن أبي عمرو', 'القراءات العشر'];
 const LEVELS = ['تصحيح التلاوة', 'مراجعة الحفظ', 'الختم للإجازة'];
 const GRADES = ['ممتاز', 'جيد جدًّا', 'جيد', 'يحتاج إلى مراجعة'];
-const DEMO_PIN = '1234';   // الرقم السري للمقرئين التجريبيين وحدهم
-// بدايات الترقيم لكل قسم: المقرئون، والطلاب، وأعضاء اللجنة
-const BASE = { teacher: { m: 1000, f: 2000 }, student: { m: 3000, f: 4000 }, committee: { m: 100, f: 200 } };
-const SAMPLE = [
-  { id: 'm1', sec: 'm', no: 1001, name: 'الشيخ عبد الله بن سالم', riwaya: 'حفص عن عاصم',
-    ijaza: 'إجازة في رواية حفص عن عاصم من طريق الشاطبية', sanad: 'يُعرض هنا سند الإجازة كما في صورتها، من المقرئ إلى النبي ﷺ.',
-    times: 'بعد الفجر، وبعد العشاء', levels: ['تصحيح التلاوة', 'مراجعة الحفظ'], seats: 12 },
-  { id: 'm2', sec: 'm', no: 1002, name: 'الشيخ محمد بن إبراهيم', riwaya: 'القراءات العشر',
-    ijaza: 'إجازة في القراءات العشر من طريقي الشاطبية والدرة', sanad: 'يُعرض هنا سند الإجازة كما في صورتها.',
-    times: 'بعد العصر', levels: ['الختم للإجازة'], seats: 4 },
-  { id: 'm3', sec: 'm', no: 1003, name: 'الشيخ خالد بن عمر', riwaya: 'ورش عن نافع',
-    ijaza: 'إجازة في رواية ورش عن نافع من طريق الأزرق', sanad: 'يُعرض هنا سند الإجازة كما في صورتها.',
-    times: 'بعد المغرب', levels: ['تصحيح التلاوة'], seats: 8 },
-  { id: 'f1', sec: 'f', no: 2001, name: 'الأستاذة فاطمة بنت أحمد', riwaya: 'حفص عن عاصم',
-    ijaza: 'إجازة في رواية حفص عن عاصم من طريق الشاطبية', sanad: 'يُعرض هنا سند الإجازة كما في صورتها.',
-    times: 'الضحى، وبعد العصر', levels: ['تصحيح التلاوة', 'مراجعة الحفظ'], seats: 10 },
-  { id: 'f2', sec: 'f', no: 2002, name: 'الأستاذة مريم بنت عبد العزيز', riwaya: 'شعبة عن عاصم',
-    ijaza: 'إجازة في روايتي حفص وشعبة عن عاصم', sanad: 'يُعرض هنا سند الإجازة كما في صورتها.',
-    times: 'بعد المغرب', levels: ['مراجعة الحفظ', 'الختم للإجازة'], seats: 6 },
-].map(t => ({ ...t, status: 'ok', demo: true }));
-const SAMPLE_RATES = [
-  { tid: 'm1', by: 'طالب', stars: 5, text: 'صبور ودقيق في التصحيح، ويشرح سبب الخطأ.' }, { tid: 'm1', by: 'طالب', stars: 4, text: 'ملاحظاته الصوتية واضحة.' },
-  { tid: 'm2', by: 'طالب', stars: 5, text: 'متقن، والمتابعة منتظمة.' }, { tid: 'f1', by: 'طالبة', stars: 5, text: 'أسلوب لطيف وتصحيح دقيق.' },
-];
+const tx = s => esc(tr(s ?? ''));
+const LSEP = () => tr('، ');
 
-// ---------- الحالة ----------
-const blank = () => ({ owner: null, committee: [], teachers: [], students: [], joins: [], subs: [], rates: [] });
-let st = store.get('maj2', null) || blank();
-const save = () => store.set('maj2', st);
-let sess = store.get('majSess', null);   // {lv, id}
-// جلسة صاحب المشروع لا تُحفظ: يدخل كل مرة من رابطه الخاص برقمه السري
+// ---------- الجلسة والاتصال بالسيرفر ----------
+let sess = store.get('majSess', null);   // {lv, token, me}
 const setSess = v => { sess = v; store.set('majSess', v && v.lv === 'owner' ? null : v); };
-
-const allT = () => [...SAMPLE, ...st.teachers];
-const okT = sec => allT().filter(t => t.status === 'ok' && t.sec === sec);
-const tById = id => allT().find(t => t.id === id);
-const sById = id => st.students.find(s => s.id === id);
-const fem = sec => sec === 'f';
-const secName = s => fem(s) ? 'قسم النساء' : 'قسم الرجال';
-const tWord = sec => fem(sec) ? 'المقرئة' : 'المقرئ';
-const sWord = sec => fem(sec) ? 'الطالبة' : 'الطالب';
-const stars = n => '★★★★★'.slice(0, Math.round(n)) + '☆☆☆☆☆'.slice(0, 5 - Math.round(n));
-const rates = id => [...SAMPLE_RATES, ...st.rates].filter(r => r.tid === id);
-const avg = id => { const r = rates(id); return r.length ? r.reduce((a, b) => a + b.stars, 0) / r.length : 0; };
-const today = () => new Date().toISOString().slice(0, 10);
-const arDate = d => AR(d.split('-').reverse().join('/'));
-const nextNo = (kind, list, sec) => Math.max(BASE[kind][sec], ...list.filter(x => x.sec === sec).map(x => x.no)) + 1;
-const latin = s => String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).trim();
-async function sha(pin) {
-  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('rd-majalis:' + latin(pin)));
-  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+const ERR = {
+  bad_pin: 'الرقم أو الرقم السري غير صحيح', off: 'هذا الحساب غير مفعّل', rate: 'محاولات كثيرة، حاول بعد ربع ساعة',
+  no_owner: 'لم يُضبط الرقم السري لصاحب المشروع على السيرفر بعد', bad_input: 'تحقق من البيانات المكتوبة',
+  bad_media: 'التسجيل أو الصورة غير مقبولة', too_big: 'الملف كبير جدًّا', done: 'سبق أن قيّمت', forbidden: 'لا تملك هذه الصلاحية',
+  not_found: 'غير موجود', auth: 'انتهت الجلسة، ادخل من جديد', server: 'خطأ في السيرفر', net: 'تعذّر الاتصال بالسيرفر',
+};
+class ApiErr extends Error {}
+async function api(path, body) {
+  let r;
+  try {
+    r = await fetch(API + path, { method: body ? 'POST' : 'GET', cache: 'no-store',
+      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(sess?.token ? { Authorization: 'Bearer ' + sess.token } : {}) },
+      body: body ? JSON.stringify(body) : undefined });
+  } catch { throw new ApiErr('net'); }
+  const j = await r.json().catch(() => ({ err: 'server' }));
+  if (!r.ok) {
+    if (j.err === 'auth' && sess) { setSess(null); }
+    throw new ApiErr(j.err || 'server');
+  }
+  return j;
 }
-const pinOk = p => /^\d{4,8}$/.test(latin(p));
-const joinOf = (sid, tid) => st.joins.find(j => j.sid === sid && j.tid === tid);
-const me = () => !sess ? null : sess.lv === 'owner' ? { name: 'صاحب المشروع' }
-  : sess.lv === 'committee' ? st.committee.find(c => c.id === sess.id)
-  : sess.lv === 'teacher' ? tById(sess.id) : sById(sess.id);
+const errMsg = (e, pendingWho) => e instanceof ApiErr
+  ? (e.message === 'pending' ? (pendingWho || tr('بانتظار الاعتماد')) : tr(ERR[e.message] || ERR.server))
+  : tr(ERR.server);
+const mediaURL = id => API + 'media/' + encodeURIComponent(id) + '?t=' + encodeURIComponent(sess?.token || '');
+const player = id => id ? `<audio controls preload="none" src="${mediaURL(id)}"></audio>` : `<div class="mjmuted">${tr('لا يوجد تسجيل')}</div>`;
+const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok({ mime: blob.type || 'audio/webm', b64: String(r.result).split(',')[1] }); r.onerror = no; r.readAsDataURL(blob); });
 
-// ---------- التسجيلات (IndexedDB) ----------
-let dbp = null;
-const db = () => dbp || (dbp = new Promise((ok, no) => {
-  const r = indexedDB.open('rd-majalis', 1);
-  r.onupgradeneeded = () => r.result.createObjectStore('audio');
-  r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
-}));
-async function putAudio(k, blob) { const d = await db(); return new Promise((ok, no) => { const t = d.transaction('audio', 'readwrite'); t.objectStore('audio').put(blob, k); t.oncomplete = ok; t.onerror = no; }); }
-async function getAudio(k) { const d = await db(); return new Promise(ok => { const r = d.transaction('audio').objectStore('audio').get(k); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); }); }
-async function clearAudio() { const d = await db(); return new Promise(ok => { const t = d.transaction('audio', 'readwrite'); t.objectStore('audio').clear(); t.oncomplete = ok; t.onerror = ok; }); }
+const fem = sec => sec === 'f';
+const secName = s => fem(s) ? tr('قسم النساء') : tr('قسم الرجال');
+const tWord = sec => fem(sec) ? tr('المقرئة') : tr('المقرئ');
+const stars = n => '★★★★★'.slice(0, Math.round(n)) + '☆☆☆☆☆'.slice(0, 5 - Math.round(n));
+const arDate = d => AR(String(d || '').split('-').reverse().join('/'));
+const latin = s => String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).trim();
+const pinOk = p => /^\d{4,8}$/.test(latin(p));
 
 // مسجّل صوت بسيط: زر تسجيل/إيقاف ومشغّل، وآخر تسجيل في rec.blob
 function recorder(label) {
@@ -94,23 +73,19 @@ function recorder(label) {
     if (mr) { mr.stop(); return; }
     let stream;
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
-    catch { toast('لم يُسمح باستعمال الميكروفون'); return; }
+    catch { toast(tr('لم يُسمح باستعمال الميكروفون')); return; }
     chunks = []; mr = new MediaRecorder(stream);
     mr.ondataavailable = e => e.data.size && chunks.push(e.data);
     mr.onstop = () => {
       stream.getTracks().forEach(t => t.stop()); clearInterval(tick);
-      rec.blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' }); mr = null;
+      rec.blob = new Blob(chunks, { type: (mr.mimeType || 'audio/webm').split(';')[0] }); mr = null;
       au.src = URL.createObjectURL(rec.blob); au.hidden = false;
-      btn.textContent = '⏺ أعد التسجيل'; btn.classList.remove('on');
+      btn.textContent = '⏺ ' + tr('أعد التسجيل'); btn.classList.remove('on');
     };
-    mr.start(); t0 = Date.now(); btn.textContent = '⏹ إيقاف'; btn.classList.add('on');
+    mr.start(); t0 = Date.now(); btn.textContent = '⏹ ' + tr('إيقاف'); btn.classList.add('on');
     tick = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); tm.textContent = AR(Math.floor(s / 60)) + ':' + AR(String(s % 60).padStart(2, '0')); }, 250);
   };
   return rec;
-}
-async function player(k) {
-  const b = await getAudio(k); if (!b) return '<div class="mjmuted">لا يوجد تسجيل</div>';
-  return `<audio controls src="${URL.createObjectURL(b)}"></audio>`;
 }
 
 // ---------- نص المصحف ----------
@@ -123,16 +98,18 @@ async function ayahs(s, a1, a2) {
   const out = [];
   for (let a = a1; a <= a2; a++) {
     const t = TEXT.get(s + ':' + a); if (!t) continue;
-    out.push({ a, words: t.split(' ')[0].trim().split(/\s+/) });
+    out.push({ a, words: t.split(' ')[0].trim().split(/\s+/) });
   }
   return out;
 }
 function wordsHTML(s, list, errs, tap) {
-  return `<div class="mjtx${tap ? ' tap' : ''}">` + list.map(({ a, words }) =>
+  return `<div class="mjtx${tap ? ' tap' : ''}"${ARC_}>` + list.map(({ a, words }) =>
     words.map((w, i) => { const k = `${s}:${a}:${i}`; return `<span class="mjw${errs.has(k) ? ' err' : ''}" data-k="${k}">${w}</span>`; }).join(' ')
     + ` <span class="mjno">${AR(a)}</span>`).join(' ') + '</div>';
 }
-const rangeName = sb => `سورة ${D.surahs[sb.s - 1]}، ${sb.a1 === sb.a2 ? 'الآية ' + AR(sb.a1) : 'الآيات ' + AR(sb.a1) + '–' + AR(sb.a2)}`;
+const surahName = n => LANG === 'ar' || typeof SURAH_LAT === 'undefined' ? D.surahs[n - 1] : SURAH_LAT[n - 1];
+const rangeName = sb => sb.a1 === sb.a2 ? tr('سورة {0}، الآية {1}', surahName(sb.s), AR(sb.a1))
+  : tr('سورة {0}، الآيات {1}–{2}', surahName(sb.s), AR(sb.a1), AR(sb.a2));
 
 // ---------- الإطار: نافذة بملء الشاشة فيها ✕ ورجوع ----------
 const stack = [];
@@ -140,13 +117,12 @@ const ownerLink = () => /[?#&]owner\b/.test(location.search + location.hash);
 function open() {
   if (!q('#maj')) {
     const el = document.createElement('section'); el.id = 'maj';
-    el.innerHTML = `<div class="mjbar"><button class="mjback" aria-label="رجوع">→</button><div class="mjtitle"></div><button class="mjx" aria-label="إغلاق">✕</button></div><div class="mjbody"></div>`;
+    el.innerHTML = `<div class="mjbar"><button class="mjback" aria-label="${tr('رجوع')}">${DIR === 'ltr' ? '←' : '→'}</button><div class="mjtitle"></div><button class="mjx" aria-label="${tr('إغلاق')}">✕</button></div><div class="mjbody"></div>`;
     document.body.appendChild(el);
     el.querySelector('.mjx').onclick = close;
     el.querySelector('.mjback').onclick = () => { stack.pop(); stack.length ? draw() : close(); };
   }
-  st = store.get('maj2', null) || blank(); if (sess?.lv !== 'owner') sess = store.get('majSess', null);
-  if (sess && !me()) setSess(null);
+  if (sess?.lv !== 'owner') sess = store.get('majSess', null);
   stack.length = 0; q('#maj').hidden = false;
   go(sess ? home : gate);
 }
@@ -154,43 +130,63 @@ function close() { q('#maj').hidden = true; q('#maj .mjbody').innerHTML = ''; st
 function go(view, arg) { stack.push([view, arg]); draw(); }
 function back() { stack.pop(); draw(); }
 const restart = v => { stack.length = 0; go(v || (sess ? home : gate)); };
+let drawN = 0;
 async function draw() {
-  const [view, arg] = stack[stack.length - 1];
+  const n = ++drawN, [view, arg] = stack[stack.length - 1];
   const body = q('#maj .mjbody');
   q('#maj .mjback').style.visibility = stack.length > 1 ? 'visible' : 'hidden';
-  const r = await view(arg);
+  body.innerHTML = `<div class="mjmuted mjload">${tr('جارٍ التحميل…')}</div>`;
+  let r;
+  try { r = await view(arg); }
+  catch (e) {
+    if (n !== drawN) return;
+    if (e instanceof ApiErr && e.message === 'auth') { toast(errMsg(e)); restart(gate); return; }
+    q('#maj .mjtitle').textContent = tr('مجالس الإقراء');
+    body.innerHTML = card(`<div class="mjlead">${errMsg(e)}</div>`) + `<button class="mjbtn wide" id="mjRetry">${tr('أعد المحاولة')}</button>`;
+    body.querySelector('#mjRetry').onclick = draw; return;
+  }
+  if (n !== drawN) return;
   q('#maj .mjtitle').textContent = r.title;
   body.innerHTML = r.html; body.scrollTop = 0;
   if (r.bind) r.bind(body);
 }
+// زر يرسل إلى السيرفر: يُعطَّل أثناء الإرسال، ويعرض الخطأ إن وقع
+function act(btn, fn, pendingWho) {
+  btn.onclick = async () => {
+    if (btn.disabled) return; btn.disabled = true; const old = btn.textContent;
+    btn.textContent = tr('جارٍ الإرسال…');
+    try { await fn(); } catch (e) { toast(errMsg(e, pendingWho && pendingWho())); }
+    finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = old; } }
+  };
+}
 const card = (h, cls = '') => `<div class="mjcard ${cls}">${h}</div>`;
 const val = (b, k) => b.querySelector(k).value.trim();
 const secPick = (sel) => `<div class="mjseg">${['m', 'f'].map(s => `<button data-sec="${s}" class="${s === sel ? 'on' : ''}">${secName(s)}</button>`).join('')}</div>`;
-const pinFields = (lbl = 'الرقم السري') => `<label>${lbl} (٤ إلى ٨ أرقام)<input id="pin1" class="mjin" type="password" inputmode="numeric" autocomplete="new-password"></label>
-  <label>أعد كتابة الرقم السري<input id="pin2" class="mjin" type="password" inputmode="numeric" autocomplete="new-password"></label>`;
+const pinFields = (lbl = tr('الرقم السري')) => `<label>${lbl} ${tr('(٤ إلى ٨ أرقام)')}<input id="pin1" class="mjin" type="password" inputmode="numeric" autocomplete="new-password"></label>
+  <label>${tr('أعد كتابة الرقم السري')}<input id="pin2" class="mjin" type="password" inputmode="numeric" autocomplete="new-password"></label>`;
 function readPin(b) {
   const a = val(b, '#pin1'), c = val(b, '#pin2');
-  if (!pinOk(a)) { toast('الرقم السري من ٤ إلى ٨ أرقام'); return null; }
-  if (latin(a) !== latin(c)) { toast('الرقمان السريان مختلفان'); return null; }
-  return a;
+  if (!pinOk(a)) { toast(tr('الرقم السري من ٤ إلى ٨ أرقام')); return null; }
+  if (latin(a) !== latin(c)) { toast(tr('الرقمان السريان مختلفان')); return null; }
+  return latin(a);
 }
 
 // ---------- البوابة: لا يظهر فيها صاحب المشروع ----------
 function gate() {
   const own = ownerLink();
   return {
-    title: 'مجالس الإقراء',
-    html: `<p class="mjlead">قناة بين المقرئين المعتمدين والطلاب: تختار مقرئك، وتسمّع عليه من المصحف، فيصحح لك على الكلمات نفسها ويتابع مستواك. والقناة قسمان منفصلان: رجال ونساء.</p>`
-      + `<h3>الدخول</h3><div class="mjgate">
-        <button class="mjbig" data-lv="student">دخول الطالب</button>
-        <button class="mjbig" data-lv="teacher">دخول المقرئ</button>
-        <button class="mjbig" data-lv="committee">دخول اللجنة</button>
-        ${own ? '<button class="mjbig owner" data-lv="owner">دخول صاحب المشروع</button>' : ''}</div>`
-      + `<h3>حساب جديد</h3>
-        <button class="mjbtn wide" id="gReg">سجّل طالبًا أو طالبة، واختر مقرئك</button>
-        <button class="mjbtn wide" id="gApp">تقدّم مقرئًا أو مقرئة: اطلب الاعتماد من اللجنة</button>
-        <button class="mjlink" id="gBrowse">تصفّح المقرئين المعتمدين</button>
-        <p class="mjnote">نموذج تجريبي: البيانات على هذا الجهاز وحده. المقرئون الموجودون أسماء تجريبية، ورقمهم السري ${AR(DEMO_PIN)}، ويُدخل كلٌّ منهم برقم إقرائه.</p>`,
+    title: tr('مجالس الإقراء'),
+    html: `<p class="mjlead">${tr('قناة بين المقرئين المعتمدين والطلاب: تختار مقرئك، وتسمّع عليه من المصحف، فيصحح لك على الكلمات نفسها ويتابع مستواك. والقناة قسمان منفصلان: رجال ونساء.')}</p>`
+      + `<h3>${tr('الدخول')}</h3><div class="mjgate">
+        <button class="mjbig" data-lv="student">${tr('دخول الطالب')}</button>
+        <button class="mjbig" data-lv="teacher">${tr('دخول المقرئ')}</button>
+        <button class="mjbig" data-lv="committee">${tr('دخول اللجنة')}</button>
+        ${own ? `<button class="mjbig owner" data-lv="owner">${tr('دخول صاحب المشروع')}</button>` : ''}</div>`
+      + `<h3>${tr('حساب جديد')}</h3>
+        <button class="mjbtn wide" id="gReg">${tr('سجّل طالبًا أو طالبة، واختر مقرئك')}</button>
+        <button class="mjbtn wide" id="gApp">${tr('تقدّم مقرئًا أو مقرئة: اطلب الاعتماد من اللجنة')}</button>
+        <button class="mjlink" id="gBrowse">${tr('تصفّح المقرئين المعتمدين')}</button>
+        <p class="mjnote">${tr('نموذج تجريبي: البيانات محفوظة على سيرفر «مثاني». المقرئون الموجودون الآن أسماء تجريبية، ورقمهم السري {0}، ويدخل كلٌّ منهم برقم إقرائه.', AR('1234'))}</p>`,
     bind: b => {
       b.querySelectorAll('[data-lv]').forEach(x => x.onclick = () => go(login, x.dataset.lv));
       b.querySelector('#gReg').onclick = () => go(regStudent);
@@ -200,46 +196,21 @@ function gate() {
   };
 }
 
-const LV_NAME = { owner: 'صاحب المشروع', committee: 'اللجنة', teacher: 'المقرئ', student: 'الطالب' };
+const LV_TITLE = { owner: 'دخول صاحب المشروع', committee: 'دخول اللجنة', teacher: 'دخول المقرئ', student: 'دخول الطالب' };
 const NO_LABEL = { committee: 'رقم العضو في اللجنة', teacher: 'رقم الإقراء', student: 'رقم الطالب' };
 function login(lv) {
-  if (lv === 'owner' && !st.owner) return ownerSetup();
   return {
-    title: 'دخول ' + LV_NAME[lv],
-    html: card(`${lv !== 'owner' ? `<label>${NO_LABEL[lv]}<input id="lgNo" class="mjin" inputmode="numeric"></label>` : ''}
-        <label>الرقم السري<input id="lgPin" class="mjin" type="password" inputmode="numeric" autocomplete="current-password"></label>`)
-      + `<button class="mjbtn wide main" id="lgGo">دخول</button>`
-      + (lv === 'teacher' ? `<p class="mjnote">للتجربة: رقم الإقراء ${AR(1001)} والرقم السري ${AR(DEMO_PIN)}.</p>` : '')
-      + (lv === 'committee' ? '<p class="mjnote">أعضاء اللجنة يضيفهم صاحب المشروع، ويعطي كل عضو رقمه ورقمه السري.</p>' : '')
-      + (lv === 'student' ? '<p class="mjnote">رقم الطالب يُعطى عند التسجيل، ويُفعَّل الدخول به بعد قبول المقرئ.</p>' : ''),
-    bind: b => {
-      b.querySelector('#lgGo').onclick = async () => {
-        const h = await sha(val(b, '#lgPin'));
-        if (lv === 'owner') {
-          if (h !== st.owner.pinH) { toast('الرقم السري غير صحيح'); return; }
-          setSess({ lv }); restart(); return;
-        }
-        const no = +latin(val(b, '#lgNo'));
-        const list = lv === 'committee' ? st.committee : lv === 'teacher' ? allT() : st.students;
-        const acc = list.find(a => a.no === no);
-        const ph = acc && (acc.demo ? await sha(DEMO_PIN) : acc.pinH);
-        if (!acc || h !== ph) { toast('الرقم أو الرقم السري غير صحيح'); return; }
-        if (acc.status === 'pending') { toast(lv === 'teacher' ? 'طلبك بانتظار اعتماد اللجنة' : 'تسجيلك بانتظار قبول ' + tWord(acc.sec)); return; }
-        if (acc.status === 'no' || acc.status === 'off') { toast('هذا الحساب غير مفعّل'); return; }
-        setSess({ lv, id: acc.id }); restart();
-      };
-    },
-  };
-}
-function ownerSetup() {
-  return {
-    title: 'صاحب المشروع: الرقم السري',
-    html: `<p class="mjlead">هذا أول دخول لصاحب المشروع على هذا الجهاز. اختر رقمك السري، وستدخل به من رابطك الخاص.</p>`
-      + card(pinFields()) + `<button class="mjbtn wide main" id="owGo">احفظ وادخل</button>`,
-    bind: b => b.querySelector('#owGo').onclick = async () => {
-      const p = readPin(b); if (!p) return;
-      st.owner = { pinH: await sha(p) }; save(); setSess({ lv: 'owner' }); toast('حُفظ رقمك السري'); restart();
-    },
+    title: tr(LV_TITLE[lv]),
+    html: card(`${lv !== 'owner' ? `<label>${tr(NO_LABEL[lv])}<input id="lgNo" class="mjin" inputmode="numeric"></label>` : ''}
+        <label>${tr('الرقم السري')}<input id="lgPin" class="mjin" type="password" inputmode="numeric" autocomplete="current-password"></label>`)
+      + `<button class="mjbtn wide main" id="lgGo">${tr('دخول')}</button>`
+      + (lv === 'teacher' ? `<p class="mjnote">${tr('للتجربة: رقم الإقراء {0} والرقم السري {1}.', AR(1001), AR('1234'))}</p>` : '')
+      + (lv === 'committee' ? `<p class="mjnote">${tr('أعضاء اللجنة يضيفهم صاحب المشروع، ويعطي كل عضو رقمه ورقمه السري.')}</p>` : '')
+      + (lv === 'student' ? `<p class="mjnote">${tr('رقم الطالب يُعطى عند التسجيل، ويُفعَّل الدخول به بعد قبول المقرئ.')}</p>` : ''),
+    bind: b => act(b.querySelector('#lgGo'), async () => {
+      const r = await api('login', { lv, no: lv === 'owner' ? undefined : latin(val(b, '#lgNo')), pin: latin(val(b, '#lgPin')) });
+      setSess({ lv, token: r.token, me: r.me }); restart();
+    }, () => lv === 'teacher' ? tr('طلبك بانتظار اعتماد اللجنة') : tr('تسجيلك بانتظار قبول المقرئ')),
   };
 }
 
@@ -248,119 +219,93 @@ function home() {
   return ({ owner: ownerHome, committee: committeeHome, teacher: teacherHome, student: studentHome })[sess.lv]();
 }
 const acctBar = () => {
-  const m = me(), sec = m.sec;
-  return `<div class="mjacct"><span>${esc(m.name)}${m.no ? ' · ' + AR(m.no) : ''}${sec ? ' · ' + secName(sec) : ''}</span><button id="mjOut">خروج من الحساب</button></div>`;
+  const m = sess.me, sec = m.sec;
+  return `<div class="mjacct"><span>${tx(m.name)}${m.no ? ' · ' + AR(m.no) : ''}${sec ? ' · ' + secName(sec) : ''}</span><button id="mjOut">${tr('خروج من الحساب')}</button></div>`;
 };
 function bindAcct(b) {
-  b.querySelector('#mjOut').onclick = () => { setSess(null); restart(gate); };
+  b.querySelector('#mjOut').onclick = () => { api('logout', {}).catch(() => {}); setSess(null); restart(gate); };
 }
 
-function tCard(t, sid) {
-  const n = rates(t.id).length, j = sid && joinOf(sid, t.id);
-  return card(`<div class="mjrow"><b>${esc(t.name)}</b><span class="mjno2">رقم إقراء ${AR(t.no)}</span></div>
-    <div class="mjmuted">${esc(t.riwaya)} · ${t.levels.map(esc).join('، ')}</div>
-    <div class="mjrow"><span class="mjstars">${n ? stars(avg(t.id)) + ' <small>(' + AR(n) + ')</small>' : '<small class="mjmuted">لا تقييم بعد</small>'}</span>
-    ${j?.status === 'ok' ? `<span class="mjtag ok">${fem(t.sec) ? 'مقرئتي' : 'مقرئي'}</span>` : j?.status === 'pending' ? '<span class="mjtag">بانتظار القبول</span>' : ''}</div>`, 'tap" data-t="' + t.id);
+function tCard(t, join) {
+  return card(`<div class="mjrow"><b>${tx(t.name)}</b><span class="mjno2">${tr('رقم إقراء {0}', AR(t.no))}</span></div>
+    <div class="mjmuted">${tx(t.riwaya)} · ${(t.levels || []).map(tx).join(LSEP())}</div>
+    <div class="mjrow"><span class="mjstars">${t.rates ? stars(t.avg) + ' <small>(' + AR(t.rates) + ')</small>' : `<small class="mjmuted">${tr('لا تقييم بعد')}</small>`}</span>
+    ${join === 'ok' ? `<span class="mjtag ok">${fem(t.sec) ? tr('مقرئتي') : tr('مقرئي')}</span>` : join === 'pending' ? `<span class="mjtag">${tr('بانتظار القبول')}</span>` : ''}</div>`, 'tap" data-t="' + t.id);
 }
 
 // صاحب المشروع
-function ownerHome() {
-  const row = sec => {
-    const ts = allT().filter(t => t.sec === sec), ss = st.students.filter(s => s.sec === sec);
-    return `<tr><td>${secName(sec)}</td><td>${AR(ts.filter(t => t.status === 'ok').length)}</td><td>${AR(ts.filter(t => t.status === 'pending').length)}</td>
-      <td>${AR(ss.filter(s => s.status === 'ok').length)}</td><td>${AR(st.subs.filter(x => tById(x.tid)?.sec === sec).length)}</td><td>${AR(st.committee.filter(c => c.sec === sec).length)}</td></tr>`;
-  };
+async function ownerHome() {
+  const o = await api('owner');
+  const row = sec => { const x = o.stat[sec]; return `<tr><td>${secName(sec)}</td><td>${AR(x.ok)}</td><td>${AR(x.pending)}</td><td>${AR(x.students)}</td><td>${AR(x.subs)}</td><td>${AR(x.committee)}</td></tr>`; };
   return {
-    title: 'صاحب المشروع',
+    title: tr('صاحب المشروع'),
     html: acctBar()
-      + `<h3>نظرة عامة</h3><div class="mjtable"><table><tr><th></th><th>مقرئون معتمدون</th><th>طلبات اعتماد</th><th>طلاب</th><th>تسميعات</th><th>اللجنة</th></tr>${row('m')}${row('f')}</table></div>`
-      + `<h3>أعضاء اللجنة</h3>` + (st.committee.map(c => card(`<div class="mjrow"><b>${esc(c.name)}</b><span class="mjno2">رقم ${AR(c.no)}</span></div>
-          <div class="mjrow"><span class="mjmuted">${secName(c.sec)}${c.status === 'off' ? ' · موقوف' : ''}</span><button class="mjbtn ghost" data-off="${c.id}">${c.status === 'off' ? 'فعّل' : 'أوقف'}</button></div>`)).join('') || '<div class="mjmuted">لم يُضف أحد بعد.</div>')
-      + `<h3>إضافة عضو في اللجنة</h3>` + card(`<label>الاسم<input id="cmName" class="mjin"></label><div>القسم:</div>${secPick('m')}${pinFields('رقمه السري')}`)
-      + `<button class="mjbtn wide" id="cmAdd">أضف العضو</button>`
-      + `<h3>المقرئون</h3>` + allT().filter(t => t.status !== 'no').map(t => card(`<div class="mjrow"><b>${esc(t.name)}</b><span class="mjno2">${AR(t.no)}</span></div>
-          <div class="mjmuted">${secName(t.sec)} · ${t.status === 'ok' ? 'معتمد' : t.status === 'off' ? 'موقوف' : 'بانتظار اللجنة'}${t.demo ? ' · تجريبي' : ''}</div>`)).join('')
-      + card('<b>خصائص صاحب المشروع</b><div class="mjmuted">تُتفق لاحقًا، ولا يطّلع عليها غير صاحب المشروع.</div>')
-      + `<button class="mjbtn wide ghost" id="owReset">امسح بيانات التجربة كلها</button>`,
+      + `<h3>${tr('نظرة عامة')}</h3><div class="mjtable"><table><tr><th></th><th>${tr('مقرئون معتمدون')}</th><th>${tr('طلبات اعتماد')}</th><th>${tr('طلاب')}</th><th>${tr('تسميعات')}</th><th>${tr('اللجنة')}</th></tr>${row('m')}${row('f')}</table></div>`
+      + `<h3>${tr('أعضاء اللجنة')}</h3>` + (o.committee.map(c => card(`<div class="mjrow"><b>${esc(c.name)}</b><span class="mjno2">${tr('رقم {0}', AR(c.no))}</span></div>
+          <div class="mjrow"><span class="mjmuted">${secName(c.sec)}${c.status === 'off' ? ' · ' + tr('موقوف') : ''}</span><button class="mjbtn ghost" data-off="${c.id}">${c.status === 'off' ? tr('فعّل') : tr('أوقف')}</button></div>`)).join('') || `<div class="mjmuted">${tr('لم يُضف أحد بعد.')}</div>`)
+      + `<h3>${tr('إضافة عضو في اللجنة')}</h3>` + card(`<label>${tr('الاسم')}<input id="cmName" class="mjin"></label><div>${tr('القسم:')}</div>${secPick('m')}${pinFields(tr('رقمه السري'))}`)
+      + `<button class="mjbtn wide" id="cmAdd">${tr('أضف العضو')}</button>`
+      + `<h3>${tr('المقرئون')}</h3>` + o.teachers.map(t => card(`<div class="mjrow"><b>${tx(t.name)}</b><span class="mjno2">${AR(t.no)}</span></div>
+          <div class="mjrow"><span class="mjmuted">${secName(t.sec)} · ${t.status === 'ok' ? tr('معتمد') : t.status === 'off' ? tr('موقوف') : tr('بانتظار اللجنة')}${t.demo ? ' · ' + tr('تجريبي') : ''}</span>
+          ${t.status !== 'pending' ? `<button class="mjbtn ghost" data-off="${t.id}">${t.status === 'off' ? tr('فعّل') : tr('أوقف')}</button>` : ''}</div>`)).join('')
+      + card(`<b>${tr('خصائص صاحب المشروع')}</b><div class="mjmuted">${tr('تُتفق لاحقًا، ولا يطّلع عليها غير صاحب المشروع.')}</div>`),
     bind: b => {
       bindAcct(b);
       let sec = 'm';
       b.querySelectorAll('[data-sec]').forEach(x => x.onclick = () => { sec = x.dataset.sec; b.querySelectorAll('[data-sec]').forEach(y => y.classList.toggle('on', y === x)); });
-      b.querySelector('#cmAdd').onclick = async () => {
-        const name = val(b, '#cmName'); if (!name) { toast('اكتب اسم العضو'); return; }
+      act(b.querySelector('#cmAdd'), async () => {
+        const name = val(b, '#cmName'); if (!name) { toast(tr('اكتب اسم العضو')); return; }
         const p = readPin(b); if (!p) return;
-        const no = nextNo('committee', st.committee, sec);
-        st.committee.push({ id: 'c' + Date.now(), no, sec, name, pinH: await sha(p), status: 'ok' });
-        save(); toast('أُضيف العضو، ورقمه ' + AR(no)); draw();
-      };
-      b.querySelectorAll('[data-off]').forEach(x => x.onclick = () => { const c = st.committee.find(v => v.id === x.dataset.off); c.status = c.status === 'off' ? 'ok' : 'off'; save(); draw(); });
-      b.querySelector('#owReset').onclick = async () => {
-        if (!confirm('تُمسح كل بيانات التجربة على هذا الجهاز (الحسابات والتسميعات والتقييمات)، ويبقى رقمك السري. أتابع؟')) return;
-        const owner = st.owner; st = blank(); st.owner = owner; save(); await clearAudio(); toast('مُسحت بيانات التجربة'); draw();
-      };
+        const r = await api('owner/committee', { sec, name, pin: p });
+        toast(tr('أُضيف العضو، ورقمه {0}', AR(r.no))); draw();
+      });
+      b.querySelectorAll('[data-off]').forEach(x => act(x, async () => { await api('owner/toggle', { id: x.dataset.off }); draw(); }));
     },
   };
 }
 
 // اللجنة
 async function committeeHome() {
-  const c = me(), sec = c.sec;
-  const apps = st.teachers.filter(t => t.sec === sec).slice().reverse();
-  const items = await Promise.all(apps.map(async a => {
-    const img = a.img ? await getAudio(a.id + 'i') : null;
-    return card(`<div class="mjrow"><b>${esc(a.name)}</b>${a.status === 'ok' ? `<span class="mjtag ok">معتمد · ${AR(a.no)}</span>` : a.status === 'no' ? '<span class="mjtag">اعتُذر</span>' : '<span class="mjtag">جديد</span>'}</div>
-      <dl class="mjdl"><dt>الرواية</dt><dd>${esc(a.riwaya)}</dd><dt>الإجازة</dt><dd>${esc(a.ijaza)}</dd><dt>السند</dt><dd>${esc(a.sanad)}</dd>
-      <dt>الأوقات</dt><dd>${esc(a.times)}</dd><dt>المستويات</dt><dd>${a.levels.map(esc).join('، ') || '—'}</dd><dt>تاريخ الطلب</dt><dd>${arDate(a.date)}</dd></dl>
-      ${img ? `<img class="mjimg" src="${URL.createObjectURL(img)}" alt="صورة الإجازة">` : '<div class="mjmuted">لم تُرفق صورة الإجازة.</div>'}
-      ${a.voice ? '<div class="mjmuted">تلاوته:</div>' + await player(a.id) : '<div class="mjmuted">لم يُرفق تسجيل.</div>'}
-      ${a.status === 'pending' ? `<div class="mjrow"><button class="mjbtn" data-ok="${a.id}">اعتمد برقم الإقراء ${AR(a.no)}</button><button class="mjbtn ghost" data-no="${a.id}">اعتذر</button></div>` : ''}`);
-  }));
+  const sec = sess.me.sec, apps = await api('committee');
+  const items = apps.map(a => card(`<div class="mjrow"><b>${esc(a.name)}</b>${a.status === 'ok' ? `<span class="mjtag ok">${tr('معتمد')} · ${AR(a.no)}</span>` : a.status === 'no' ? `<span class="mjtag">${tr('اعتُذر')}</span>` : a.status === 'off' ? `<span class="mjtag">${tr('موقوف')}</span>` : `<span class="mjtag">${tr('جديد')}</span>`}</div>
+      <dl class="mjdl"><dt>${tr('الرواية')}</dt><dd>${tx(a.riwaya)}</dd><dt>${tr('الإجازة')}</dt><dd>${tx(a.ijaza)}</dd><dt>${tr('السند')}</dt><dd>${tx(a.sanad)}</dd>
+      <dt>${tr('الأوقات')}</dt><dd>${tx(a.times)}</dd><dt>${tr('المستويات')}</dt><dd>${(a.levels || []).map(tx).join(LSEP()) || '—'}</dd><dt>${tr('تاريخ الطلب')}</dt><dd>${arDate(a.date)}</dd></dl>
+      ${a.img ? `<img class="mjimg" src="${mediaURL(a.img)}" alt="${tr('صورة الإجازة')}">` : `<div class="mjmuted">${tr('لم تُرفق صورة الإجازة.')}</div>`}
+      ${a.voice ? `<div class="mjmuted">${tr('تلاوته:')}</div>` + player(a.voice) : `<div class="mjmuted">${tr('لم يُرفق تسجيل.')}</div>`}
+      ${a.status === 'pending' ? `<div class="mjrow"><button class="mjbtn" data-ok="${a.id}">${tr('اعتمد برقم الإقراء {0}', AR(a.no))}</button><button class="mjbtn ghost" data-no="${a.id}">${tr('اعتذر')}</button></div>` : ''}`));
   return {
-    title: 'لجنة الاعتماد · ' + secName(sec),
-    html: acctBar() + `<p class="mjlead">تستمع اللجنة إلى تلاوة المتقدم، وتتحقق من الإجازة وسندها، ثم تعتمد أو تعتذر. ولا يدخل المقرئ ولا تظهر صفحته للطلاب إلا بعد الاعتماد.</p>`
-      + `<h3>طلبات الاعتماد</h3>` + (items.join('') || '<div class="mjmuted">لا طلبات في هذا القسم.</div>'),
+    title: tr('لجنة الاعتماد · {0}', secName(sec)),
+    html: acctBar() + `<p class="mjlead">${tr('تستمع اللجنة إلى تلاوة المتقدم، وتتحقق من الإجازة وسندها، ثم تعتمد أو تعتذر. ولا يدخل المقرئ ولا تظهر صفحته للطلاب إلا بعد الاعتماد.')}</p>`
+      + `<h3>${tr('طلبات الاعتماد')}</h3>` + (items.join('') || `<div class="mjmuted">${tr('لا طلبات في هذا القسم.')}</div>`),
     bind: b => {
       bindAcct(b);
-      b.querySelectorAll('[data-ok]').forEach(x => x.onclick = () => {
-        const a = st.teachers.find(v => v.id === x.dataset.ok); a.status = 'ok'; a.by = c.id; a.okDate = today();
-        save(); toast('اعتُمد برقم الإقراء ' + AR(a.no)); draw();
-      });
-      b.querySelectorAll('[data-no]').forEach(x => x.onclick = () => { st.teachers.find(v => v.id === x.dataset.no).status = 'no'; save(); draw(); });
+      b.querySelectorAll('[data-ok]').forEach(x => act(x, async () => { const r = await api('committee/decide', { id: x.dataset.ok, ok: true }); toast(tr('اعتُمد برقم الإقراء {0}', AR(r.no))); draw(); }));
+      b.querySelectorAll('[data-no]').forEach(x => act(x, async () => { await api('committee/decide', { id: x.dataset.no, ok: false }); draw(); }));
     },
   };
 }
 
 // المقرئ
-function teacherHome() {
-  const t = me(), sec = t.sec;
-  const reqs = st.joins.filter(j => j.tid === t.id && j.status === 'pending');
-  const mine = st.joins.filter(j => j.tid === t.id && j.status === 'ok').map(j => sById(j.sid)).filter(Boolean);
-  const subs = st.subs.filter(x => x.tid === t.id);
+async function teacherHome() {
+  const sec = sess.me.sec, d = await api('tdash');
   return {
-    title: 'لوحة ' + tWord(sec),
+    title: fem(sec) ? tr('لوحة المقرئة') : tr('لوحة المقرئ'),
     html: acctBar()
-      + `<h3>طلبات الانضمام</h3>` + (reqs.map(j => { const s = sById(j.sid); return card(`<div class="mjrow"><b>${esc(s.name)}</b><span class="mjno2">${AR(s.no)}</span></div>
-          ${s.note ? `<div class="mjmuted">${esc(s.note)}</div>` : ''}<div class="mjrow"><button class="mjbtn" data-acc="${s.id}">اقبل</button><button class="mjbtn ghost" data-rej="${s.id}">اعتذر</button></div>`); }).join('') || '<div class="mjmuted">لا طلبات جديدة.</div>')
-      + `<h3>تسميعات بانتظار التصحيح</h3>` + (subs.filter(x => x.status === 'new').map(x => card(`<div class="mjrow"><b>${rangeName(x)}</b><span class="mjmuted">${arDate(x.date)}</span></div>
-          <div class="mjmuted">${esc(sById(x.sid)?.name || '')}</div>`, 'tap" data-rev="' + x.id)).join('') || '<div class="mjmuted">لا شيء الآن.</div>')
-      + `<h3>${fem(sec) ? 'طالباتي ومستوياتهن' : 'طلابي ومستوياتهم'}</h3>` + (mine.map(s => {
-          const ds = subs.filter(x => x.sid === s.id && x.status === 'done');
-          return card(`<div class="mjrow"><b>${esc(s.name)}</b><span class="mjtag ok">${esc(ds.at(-1)?.grade || 'لم يُقيَّم بعد')}</span></div>
-            <div class="mjmuted">${AR(subs.filter(x => x.sid === s.id).length)} تسميع، صُحِّح منها ${AR(ds.length)}</div>
-            <div class="mjtrend">${ds.map(x => `<span class="g${GRADES.indexOf(x.grade)}" title="${esc(x.grade)}"></span>`).join('')}</div>`);
-        }).join('') || '<div class="mjmuted">لا طلاب بعد.</div>')
-      + `<h3>ما يراه الطلاب</h3>` + tCard(t),
+      + `<h3>${tr('طلبات الانضمام')}</h3>` + (d.reqs.map(s => card(`<div class="mjrow"><b>${esc(s.name)}</b><span class="mjno2">${AR(s.no)}</span></div>
+          ${s.note ? `<div class="mjmuted">${esc(s.note)}</div>` : ''}<div class="mjrow"><button class="mjbtn" data-acc="${s.id}">${tr('اقبل')}</button><button class="mjbtn ghost" data-rej="${s.id}">${tr('اعتذر')}</button></div>`)).join('') || `<div class="mjmuted">${tr('لا طلبات جديدة.')}</div>`)
+      + `<h3>${tr('تسميعات بانتظار التصحيح')}</h3>` + (d.subs.filter(x => x.status === 'new').map(x => card(`<div class="mjrow"><b>${rangeName(x)}</b><span class="mjmuted">${arDate(x.date)}</span></div>
+          <div class="mjmuted">${esc(x.sname || '')}</div>`, 'tap" data-rev="' + x.id)).join('') || `<div class="mjmuted">${tr('لا شيء الآن.')}</div>`)
+      + `<h3>${fem(sec) ? tr('طالباتي ومستوياتهن') : tr('طلابي ومستوياتهم')}</h3>` + (d.students.map(s => {
+          const all = d.subs.filter(x => x.sid === s.id), ds = all.filter(x => x.status === 'done').reverse();
+          return card(`<div class="mjrow"><b>${esc(s.name)}</b><span class="mjtag ok">${tx(ds.at(-1)?.grade || 'لم يُقيَّم بعد')}</span></div>
+            <div class="mjmuted">${tr('{0} تسميع، صُحِّح منها {1}', AR(all.length), AR(ds.length))}</div>
+            <div class="mjtrend">${ds.map(x => `<span class="g${GRADES.indexOf(x.grade)}" title="${tx(x.grade)}"></span>`).join('')}</div>`);
+        }).join('') || `<div class="mjmuted">${tr('لا طلاب بعد.')}</div>`)
+      + `<h3>${tr('ما يراه الطلاب')}</h3>` + tCard(d.me),
     bind: b => {
       bindAcct(b);
-      b.querySelectorAll('[data-acc]').forEach(x => x.onclick = () => {
-        const s = sById(x.dataset.acc); joinOf(s.id, t.id).status = 'ok'; if (s.status === 'pending') s.status = 'ok';
-        save(); toast('قُبل، ويدخل الآن برقمه ' + AR(s.no)); draw();
-      });
-      b.querySelectorAll('[data-rej]').forEach(x => x.onclick = () => {
-        const s = sById(x.dataset.rej); st.joins = st.joins.filter(j => !(j.sid === s.id && j.tid === t.id));
-        if (s.status === 'pending' && !st.joins.some(j => j.sid === s.id)) s.status = 'no';
-        save(); draw();
-      });
+      b.querySelectorAll('[data-acc]').forEach(x => act(x, async () => { const r = await api('tjoin', { sid: x.dataset.acc, ok: true }); toast(tr('قُبل، ويدخل الآن برقمه {0}', AR(r.no))); draw(); }));
+      b.querySelectorAll('[data-rej]').forEach(x => act(x, async () => { await api('tjoin', { sid: x.dataset.rej, ok: false }); draw(); }));
       b.querySelectorAll('[data-rev]').forEach(x => x.onclick = () => go(review, x.dataset.rev));
       b.querySelectorAll('[data-t]').forEach(x => x.onclick = () => go(profile, x.dataset.t));
     },
@@ -368,35 +313,36 @@ function teacherHome() {
 }
 
 // الطالب
-function studentHome() {
-  const s = me(), sec = s.sec;
-  const subs = st.subs.filter(x => x.sid === s.id).slice().reverse();
-  const ts = okT(sec), filt = st.filt || '';
-  const mine = ts.filter(t => joinOf(s.id, t.id)?.status === 'ok');
+let filt = '';
+async function studentHome() {
+  const sec = sess.me.sec, d = await api('sdash');
+  const jm = Object.fromEntries(d.joins.map(j => [j.tid, j.status]));
+  const mine = d.teachers.filter(t => jm[t.id] === 'ok');
   return {
-    title: 'مجالس الإقراء · ' + secName(sec),
+    title: tr('مجالس الإقراء · {0}', secName(sec)),
     html: acctBar()
-      + (subs.length ? `<h3>تسميعاتي</h3>` + subs.map(x => card(`<div class="mjrow"><b>${rangeName(x)}</b>${x.status === 'done' ? `<span class="mjtag ok">${esc(x.grade)}</span>` : `<span class="mjtag">بانتظار ${tWord(sec)}</span>`}</div>
-        <div class="mjmuted">${esc(tById(x.tid)?.name || '')} · ${arDate(x.date)}${x.status === 'done' ? ' · ' + AR(x.errs.length) + ' ملاحظة على الكلمات' : ''}</div>`, 'tap" data-sub="' + x.id)).join('') : '')
-      + (mine.length ? `<h3>${fem(sec) ? 'مقرئاتي' : 'مقرئيّ'}</h3>` + mine.map(t => tCard(t, s.id)).join('') : '')
-      + `<h3>${fem(sec) ? 'المقرئات المعتمدات' : 'المقرئون المعتمدون'}</h3>
-        <select id="mjFilt" class="mjsel"><option value="">كل الروايات</option>${RIWAYAT.map(r => `<option ${r === filt ? 'selected' : ''}>${r}</option>`).join('')}</select>`
-      + ts.filter(t => !filt || t.riwaya === filt).map(t => tCard(t, s.id)).join(''),
+      + (d.subs.length ? `<h3>${tr('تسميعاتي')}</h3>` + d.subs.map(x => card(`<div class="mjrow"><b>${rangeName(x)}</b>${x.status === 'done' ? `<span class="mjtag ok">${tx(x.grade)}</span>` : `<span class="mjtag">${tr('بانتظار {0}', tWord(sec))}</span>`}</div>
+        <div class="mjmuted">${tx(x.tname || '')} · ${arDate(x.date)}${x.status === 'done' ? ' · ' + tr('{0} ملاحظة على الكلمات', AR(x.errs.length)) : ''}</div>`, 'tap" data-sub="' + x.id)).join('') : '')
+      + (mine.length ? `<h3>${fem(sec) ? tr('مقرئاتي') : tr('مقرئيّ')}</h3>` + mine.map(t => tCard(t, 'ok')).join('') : '')
+      + `<h3>${fem(sec) ? tr('المقرئات المعتمدات') : tr('المقرئون المعتمدون')}</h3>
+        <select id="mjFilt" class="mjsel"><option value="">${tr('كل الروايات')}</option>${RIWAYAT.map(r => `<option value="${r}" ${r === filt ? 'selected' : ''}>${tr(r)}</option>`).join('')}</select>`
+      + d.teachers.filter(t => !filt || t.riwaya === filt).map(t => tCard(t, jm[t.id])).join(''),
     bind: b => {
       bindAcct(b);
       b.querySelectorAll('[data-t]').forEach(x => x.onclick = () => go(profile, x.dataset.t));
       b.querySelectorAll('[data-sub]').forEach(x => x.onclick = () => go(subView, x.dataset.sub));
-      b.querySelector('#mjFilt').onchange = e => { st.filt = e.target.value; save(); draw(); };
+      b.querySelector('#mjFilt').onchange = e => { filt = e.target.value; draw(); };
     },
   };
 }
 
 // تصفّح بلا حساب
-function browse(sec) {
+async function browse(sec) {
+  const ts = await api('teachers?sec=' + sec);
   return {
-    title: 'المقرئون المعتمدون',
-    html: secPick(sec) + okT(sec).map(t => tCard(t)).join('')
-      + `<p class="mjnote">لتطلب الانضمام إلى ${tWord(sec)} سجّل ${fem(sec) ? 'طالبةً' : 'طالبًا'} أولًا.</p><button class="mjbtn wide" id="gReg">سجّل الآن</button>`,
+    title: tr('المقرئون المعتمدون'),
+    html: secPick(sec) + ts.map(t => tCard(t)).join('')
+      + `<p class="mjnote">${fem(sec) ? tr('لتطلب الانضمام إلى المقرئة سجّل طالبةً أولًا.') : tr('لتطلب الانضمام إلى المقرئ سجّل طالبًا أولًا.')}</p><button class="mjbtn wide" id="gReg">${tr('سجّل الآن')}</button>`,
     bind: b => {
       b.querySelectorAll('[data-sec]').forEach(x => x.onclick = () => { stack.pop(); go(browse, x.dataset.sec); });
       b.querySelectorAll('[data-t]').forEach(x => x.onclick = () => go(profile, x.dataset.t));
@@ -406,141 +352,134 @@ function browse(sec) {
 }
 
 // ---------- صفحة المقرئ ----------
-function profile(id) {
-  const t = tById(id), rs = rates(id);
-  const s = sess?.lv === 'student' ? me() : null;
-  const j = s && joinOf(s.id, id);
-  const rated = s && st.rates.some(r => r.tid === id && r.sid === s.id);
+async function profile(id) {
+  const d = await api('teacher?id=' + encodeURIComponent(id)), t = d.teacher, rs = d.rates;
+  const isS = sess?.lv === 'student', j = d.join;
   return {
-    title: t.name,
-    html: card(`<div class="mjrow"><b class="mjname">${esc(t.name)}</b><span class="mjno2">رقم إقراء ${AR(t.no)}</span></div>
-        <div class="mjstars big">${rs.length ? stars(avg(id)) + ' <small>' + AR(avg(id).toFixed(1)) + ' من ' + AR(rs.length) + ' تقييم</small>' : '<small class="mjmuted">لا تقييم بعد</small>'}</div>
-        <dl class="mjdl"><dt>الرواية</dt><dd>${esc(t.riwaya)}</dd><dt>الإجازة</dt><dd>${esc(t.ijaza)}</dd><dt>السند</dt><dd>${esc(t.sanad)}</dd>
-        <dt>الأوقات</dt><dd>${esc(t.times)}</dd><dt>المستويات</dt><dd>${t.levels.map(esc).join('، ')}</dd><dt>المقاعد</dt><dd>${AR(t.seats)}</dd></dl>`)
-      + (!s ? '' : j?.status === 'ok' ? `<button class="mjbtn wide main" id="mjNew">🎙 تسميع جديد على ${tWord(t.sec)}</button>`
-        : j?.status === 'pending' ? `<div class="mjcard mjmuted">طلب انضمامك بانتظار قبول ${tWord(t.sec)}.</div>`
-        : `<button class="mjbtn wide main" id="mjJoin">اطلب الانضمام</button>`)
-      + `<h3>تقييمات الطلاب</h3>` + (rs.length ? rs.slice().reverse().map(r => card(`<div class="mjstars">${stars(r.stars)}</div><div>${esc(r.text)}</div>`)).join('') : '<div class="mjmuted">لا تعليقات بعد.</div>')
-      + (j?.status === 'ok' && !rated ? `<h3>قيّم ${fem(t.sec) ? 'مقرئتك' : 'مقرئك'}</h3>
+    title: tr(t.name),
+    html: card(`<div class="mjrow"><b class="mjname">${tx(t.name)}</b><span class="mjno2">${tr('رقم إقراء {0}', AR(t.no))}</span></div>
+        <div class="mjstars big">${t.rates ? stars(t.avg) + ' <small>' + tr('{0} من {1} تقييم', AR(t.avg.toFixed(1)), AR(t.rates)) + '</small>' : `<small class="mjmuted">${tr('لا تقييم بعد')}</small>`}</div>
+        <dl class="mjdl"><dt>${tr('الرواية')}</dt><dd>${tx(t.riwaya)}</dd><dt>${tr('الإجازة')}</dt><dd>${tx(t.ijaza)}</dd><dt>${tr('السند')}</dt><dd>${tx(t.sanad)}</dd>
+        <dt>${tr('الأوقات')}</dt><dd>${tx(t.times)}</dd><dt>${tr('المستويات')}</dt><dd>${(t.levels || []).map(tx).join(LSEP())}</dd><dt>${tr('المقاعد')}</dt><dd>${AR(t.seats)}</dd></dl>`)
+      + (!isS ? '' : j === 'ok' ? `<button class="mjbtn wide main" id="mjNew">🎙 ${tr('تسميع جديد على {0}', tWord(t.sec))}</button>`
+        : j === 'pending' ? `<div class="mjcard mjmuted">${tr('طلب انضمامك بانتظار قبول {0}.', tWord(t.sec))}</div>`
+        : `<button class="mjbtn wide main" id="mjJoin">${tr('اطلب الانضمام')}</button>`)
+      + `<h3>${tr('تقييمات الطلاب')}</h3>` + (rs.length ? rs.map(r => card(`<div class="mjstars">${stars(r.stars)}</div><div>${tx(r.text)}</div>`)).join('') : `<div class="mjmuted">${tr('لا تعليقات بعد.')}</div>`)
+      + (isS && j === 'ok' && !d.rated ? `<h3>${fem(t.sec) ? tr('قيّم مقرئتك') : tr('قيّم مقرئك')}</h3>
         <div class="mjstarpick">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}">☆</button>`).join('')}</div>
-        <textarea id="mjRateTx" class="mjta" placeholder="تعليقك على تجربتك (يظهر للطلاب الجدد)"></textarea><button class="mjbtn" id="mjRate">أرسل التقييم</button>` : ''),
+        <textarea id="mjRateTx" class="mjta" placeholder="${tr('تعليقك على تجربتك (يظهر للطلاب الجدد)')}"></textarea><button class="mjbtn" id="mjRate">${tr('أرسل التقييم')}</button>` : ''),
     bind: b => {
-      if (b.querySelector('#mjJoin')) b.querySelector('#mjJoin').onclick = () => { st.joins.push({ sid: s.id, tid: id, status: 'pending', date: today() }); save(); toast('أُرسل طلب الانضمام'); draw(); };
-      if (b.querySelector('#mjNew')) b.querySelector('#mjNew').onclick = () => go(newSub, id);
+      if (b.querySelector('#mjJoin')) act(b.querySelector('#mjJoin'), async () => { await api('sjoin', { tid: id }); toast(tr('أُرسل طلب الانضمام')); draw(); });
+      if (b.querySelector('#mjNew')) b.querySelector('#mjNew').onclick = () => go(newSub, t);
       let n = 0;
       b.querySelectorAll('.mjstarpick button').forEach(x => x.onclick = () => {
         n = +x.dataset.n; b.querySelectorAll('.mjstarpick button').forEach(y => y.textContent = +y.dataset.n <= n ? '★' : '☆');
       });
-      if (b.querySelector('#mjRate')) b.querySelector('#mjRate').onclick = () => {
-        if (!n) { toast('اختر عدد النجوم'); return; }
-        st.rates.push({ tid: id, sid: s.id, stars: n, text: val(b, '#mjRateTx') || '—', date: today() });
-        save(); toast('شكرًا، حُفظ تقييمك'); draw();
-      };
+      if (b.querySelector('#mjRate')) act(b.querySelector('#mjRate'), async () => {
+        if (!n) { toast(tr('اختر عدد النجوم')); return; }
+        await api('srate', { tid: id, stars: n, text: val(b, '#mjRateTx') });
+        toast(tr('شكرًا، حُفظ تقييمك')); draw();
+      });
     },
   };
 }
 
 // ---------- تسجيل طالب ----------
-function regStudent(sec0) {
-  let sec = sec0 || 'm';
+async function regStudent(sec0) {
+  const sec = sec0 || 'm', ts = await api('teachers?sec=' + sec);
   return {
-    title: 'تسجيل طالب أو طالبة',
-    html: `<p class="mjlead">سجّل واختر ${tWord(sec)}، فتُعطى رقم الطالب، ويُفعَّل دخولك به مع رقمك السري بعد قبول ${tWord(sec)}.</p>`
-      + card(`<div>القسم:</div>${secPick(sec)}
-        <label>الاسم<input id="rgName" class="mjin"></label>
-        <label>${tWord(sec)}<select id="rgT" class="mjsel">${okT(sec).map(t => `<option value="${t.id}">${esc(t.name)} · ${esc(t.riwaya)}</option>`).join('')}</select></label>
-        <label>تعريف قصير بك (اختياري)<input id="rgNote" class="mjin" placeholder="مثل: أحفظ عشرة أجزاء، وأريد تصحيح التلاوة"></label>
+    title: tr('تسجيل طالب أو طالبة'),
+    html: `<p class="mjlead">${tr('سجّل واختر {0}، فتُعطى رقم الطالب، ويُفعَّل دخولك به مع رقمك السري بعد قبول {0}.', tWord(sec))}</p>`
+      + card(`<div>${tr('القسم:')}</div>${secPick(sec)}
+        <label>${tr('الاسم')}<input id="rgName" class="mjin"></label>
+        <label>${tWord(sec)}<select id="rgT" class="mjsel">${ts.map(t => `<option value="${t.id}">${tx(t.name)} · ${tx(t.riwaya)}</option>`).join('')}</select></label>
+        <label>${tr('تعريف قصير بك (اختياري)')}<input id="rgNote" class="mjin" placeholder="${tr('مثل: أحفظ عشرة أجزاء، وأريد تصحيح التلاوة')}"></label>
         ${pinFields()}`)
-      + `<button class="mjbtn wide main" id="rgGo">سجّل وأرسل طلب الانضمام</button>`,
+      + `<button class="mjbtn wide main" id="rgGo">${tr('سجّل وأرسل طلب الانضمام')}</button>`,
     bind: b => {
       b.querySelectorAll('[data-sec]').forEach(x => x.onclick = () => { stack.pop(); go(regStudent, x.dataset.sec); });
-      b.querySelector('#rgGo').onclick = async () => {
-        const name = val(b, '#rgName'); if (!name) { toast('اكتب الاسم'); return; }
+      act(b.querySelector('#rgGo'), async () => {
+        const name = val(b, '#rgName'); if (!name) { toast(tr('اكتب الاسم')); return; }
         const p = readPin(b); if (!p) return;
-        const no = nextNo('student', st.students, sec), id = 'u' + Date.now();
-        st.students.push({ id, no, sec, name, note: val(b, '#rgNote'), pinH: await sha(p), status: 'pending', date: today() });
-        st.joins.push({ sid: id, tid: val(b, '#rgT'), status: 'pending', date: today() });
-        save(); stack.length = 0;
-        go(doneMsg, `سُجّلت، ورقم الطالب: <b class="mjbigno">${AR(no)}</b><br>احفظه. ستدخل به مع رقمك السري بعد أن ${fem(sec) ? 'تقبلك المقرئة' : 'يقبلك المقرئ'}.`);
-      };
+        const r = await api('register', { sec, name, note: val(b, '#rgNote'), pin: p, tid: val(b, '#rgT') });
+        stack.length = 0;
+        go(doneMsg, tr('سُجّلت، ورقم الطالب: {0}', `<b class="mjbigno">${AR(r.no)}</b>`) + '<br>'
+          + (fem(sec) ? tr('احفظه. ستدخل به مع رقمك السري بعد أن تقبلك المقرئة.') : tr('احفظه. ستدخل به مع رقمك السري بعد أن يقبلك المقرئ.')));
+      });
     },
   };
 }
 function doneMsg(html) {
-  return { title: 'تم', html: card(`<div class="mjlead">${html}</div>`) + '<button class="mjbtn wide" id="dGo">عودة</button>', bind: b => b.querySelector('#dGo').onclick = () => restart(gate) };
+  return { title: tr('تم'), html: card(`<div class="mjlead">${html}</div>`) + `<button class="mjbtn wide" id="dGo">${tr('عودة')}</button>`, bind: b => b.querySelector('#dGo').onclick = () => restart(gate) };
 }
 
 // ---------- تسميع جديد ----------
+let pick = null;
 function curAyah() { return (typeof selected !== 'undefined' && selected) || store.get('bookmark', null) || [1, 1]; }
-async function newSub(tid) {
-  const s = me();
+async function newSub(t) {
   const [s0, a0] = curAyah();
-  const pick = st.pick && st.pick.tid === tid ? st.pick : { tid, s: s0, a1: a0, a2: Math.min(a0 + 4, D.counts[s0 - 1]) };
-  st.pick = pick;
+  if (!pick || pick.tid !== t.id) pick = { tid: t.id, s: s0, a1: a0, a2: Math.min(a0 + 4, D.counts[s0 - 1]) };
   const list = await ayahs(pick.s, pick.a1, pick.a2);
   const n = D.counts[pick.s - 1];
   const opts = sel => Array.from({ length: n }, (_, i) => `<option value="${i + 1}" ${i + 1 === sel ? 'selected' : ''}>${AR(i + 1)}</option>`).join('');
   let rec;
   return {
-    title: 'تسميع جديد',
-    html: card(`<div class="mjgrid"><label>السورة<select id="mjS" class="mjsel">${D.surahs.map((x, i) => `<option value="${i + 1}" ${i + 1 === pick.s ? 'selected' : ''}>${AR(i + 1)}. ${x}</option>`).join('')}</select></label>
-        <label>من الآية<select id="mjA1" class="mjsel">${opts(pick.a1)}</select></label><label>إلى الآية<select id="mjA2" class="mjsel">${opts(pick.a2)}</select></label></div>`)
-      + `<div class="mjmuted">اقرأ هذا المقطع من حفظك أو من المصحف، ثم أرسله:</div>` + wordsHTML(pick.s, list, new Set(), false)
-      + `<div id="mjRecHere"></div><button class="mjbtn wide main" id="mjSend">أرسل التسميع</button>`,
+    title: tr('تسميع جديد'),
+    html: card(`<div class="mjgrid"><label>${tr('السورة')}<select id="mjS" class="mjsel">${D.surahs.map((x, i) => `<option value="${i + 1}" ${i + 1 === pick.s ? 'selected' : ''}>${AR(i + 1)}. ${surahName(i + 1)}</option>`).join('')}</select></label>
+        <label>${tr('من الآية')}<select id="mjA1" class="mjsel">${opts(pick.a1)}</select></label><label>${tr('إلى الآية')}<select id="mjA2" class="mjsel">${opts(pick.a2)}</select></label></div>`)
+      + `<div class="mjmuted">${tr('اقرأ هذا المقطع من حفظك أو من المصحف، ثم أرسله:')}</div>` + wordsHTML(pick.s, list, new Set(), false)
+      + `<div id="mjRecHere"></div><button class="mjbtn wide main" id="mjSend">${tr('أرسل التسميع')}</button>`,
     bind: b => {
       const upd = () => {
         const ss = +b.querySelector('#mjS').value; let a1 = +b.querySelector('#mjA1').value, a2 = +b.querySelector('#mjA2').value;
         if (ss !== pick.s) { a1 = 1; a2 = Math.min(5, D.counts[ss - 1]); }
         if (a2 < a1) a2 = a1;
-        st.pick = { tid, s: ss, a1, a2 }; stack.pop(); go(newSub, tid);
+        pick = { tid: t.id, s: ss, a1, a2 }; stack.pop(); go(newSub, t);
       };
       ['#mjS', '#mjA1', '#mjA2'].forEach(k => b.querySelector(k).onchange = upd);
-      rec = recorder('ابدأ التسجيل'); b.querySelector('#mjRecHere').appendChild(rec.el);
-      b.querySelector('#mjSend').onclick = async () => {
-        if (!rec.blob) { toast('سجّل تلاوتك أولًا'); return; }
-        const id = 's' + Date.now();
-        await putAudio(id, rec.blob);
-        st.subs.push({ id, tid, sid: s.id, s: pick.s, a1: pick.a1, a2: pick.a2, date: today(), status: 'new', errs: [] });
-        st.pick = null; save(); toast('أُرسل التسميع إلى ' + tById(tid).name); restart();
-      };
+      rec = recorder(tr('ابدأ التسجيل')); b.querySelector('#mjRecHere').appendChild(rec.el);
+      act(b.querySelector('#mjSend'), async () => {
+        if (!rec.blob) { toast(tr('سجّل تلاوتك أولًا')); return; }
+        await api('ssub', { tid: t.id, s: pick.s, a1: pick.a1, a2: pick.a2, audio: await b64(rec.blob) });
+        pick = null; toast(tr('أُرسل التسميع إلى {0}', tr(t.name))); restart();
+      });
     },
   };
 }
 async function subView(id) {
-  const x = st.subs.find(v => v.id === id), t = tById(x.tid);
+  const x = await api('ssub?id=' + encodeURIComponent(id)), sec = sess.me.sec;
   const list = await ayahs(x.s, x.a1, x.a2);
   return {
     title: rangeName(x),
-    html: card(`<div class="mjrow"><b>${esc(t.name)}</b><span class="mjmuted">${arDate(x.date)}</span></div><div class="mjmuted">تسجيلك:</div>${await player(x.id)}`)
+    html: card(`<div class="mjrow"><b>${tx(x.tname || '')}</b><span class="mjmuted">${arDate(x.date)}</span></div><div class="mjmuted">${tr('تسجيلك:')}</div>${player(x.audio)}`)
       + (x.status === 'done'
-        ? card(`<div class="mjrow"><b>التقييم: ${esc(x.grade)}</b><span>${AR(x.errs.length)} ملاحظة</span></div>
-          ${x.note ? `<div>${esc(x.note)}</div>` : ''}${x.voice ? '<div class="mjmuted">ملاحظة صوتية:</div>' + await player(x.id + 'v') : ''}`)
-          + `<div class="mjmuted">الكلمات المظللة نبّه عليها ${tWord(t.sec)}:</div>`
-        : `<div class="mjcard mjmuted">بانتظار تصحيح ${tWord(t.sec)}.</div>`)
+        ? card(`<div class="mjrow"><b>${tr('التقييم: {0}', tx(x.grade))}</b><span>${tr('{0} ملاحظة', AR(x.errs.length))}</span></div>
+          ${x.note ? `<div>${esc(x.note)}</div>` : ''}${x.voice ? `<div class="mjmuted">${tr('ملاحظة صوتية:')}</div>` + player(x.voice) : ''}`)
+          + `<div class="mjmuted">${tr('الكلمات المظللة نبّه عليها {0}:', tWord(sec))}</div>`
+        : `<div class="mjcard mjmuted">${tr('بانتظار تصحيح {0}.', tWord(sec))}</div>`)
       + wordsHTML(x.s, list, new Set(x.errs), false),
   };
 }
 async function review(id) {
-  const x = st.subs.find(v => v.id === id);
+  const x = await api('tsub?id=' + encodeURIComponent(id));
   const list = await ayahs(x.s, x.a1, x.a2);
   const errs = new Set(x.errs);
   let rec;
   return {
-    title: 'تصحيح: ' + rangeName(x),
-    html: card(`<div class="mjmuted">تسجيل ${esc(sById(x.sid)?.name || '')}:</div>${await player(x.id)}`)
-      + `<div class="mjmuted">استمع، وانقر على كل كلمة فيها خطأ فتُظلَّل (ونقرة ثانية تلغيها):</div>` + wordsHTML(x.s, list, errs, true)
-      + card(`<label>تقدير المستوى<select id="mjGrade" class="mjsel">${GRADES.map(g => `<option>${g}</option>`).join('')}</select></label>
-        <textarea id="mjNote" class="mjta" placeholder="ملاحظة مكتوبة (اختيارية)"></textarea>
-        <div class="mjmuted">ملاحظة صوتية (اختيارية):</div><div id="mjRecHere"></div>`)
-      + `<button class="mjbtn wide main" id="mjDone">أرسل التصحيح</button>`,
+    title: tr('تصحيح: {0}', rangeName(x)),
+    html: card(`<div class="mjmuted">${tr('تسجيل {0}:', esc(x.sname || ''))}</div>${player(x.audio)}`)
+      + `<div class="mjmuted">${tr('استمع، وانقر على كل كلمة فيها خطأ فتُظلَّل (ونقرة ثانية تلغيها):')}</div>` + wordsHTML(x.s, list, errs, true)
+      + card(`<label>${tr('تقدير المستوى')}<select id="mjGrade" class="mjsel">${GRADES.map(g => `<option value="${g}" ${g === x.grade ? 'selected' : ''}>${tr(g)}</option>`).join('')}</select></label>
+        <textarea id="mjNote" class="mjta" placeholder="${tr('ملاحظة مكتوبة (اختيارية)')}">${esc(x.note || '')}</textarea>
+        <div class="mjmuted">${tr('ملاحظة صوتية (اختيارية):')}</div><div id="mjRecHere"></div>`)
+      + `<button class="mjbtn wide main" id="mjDone">${tr('أرسل التصحيح')}</button>`,
     bind: b => {
       b.querySelectorAll('.mjw').forEach(w => w.onclick = () => { const k = w.dataset.k; if (errs.has(k)) errs.delete(k); else errs.add(k); w.classList.toggle('err'); });
-      rec = recorder('سجّل ملاحظة'); b.querySelector('#mjRecHere').appendChild(rec.el);
-      b.querySelector('#mjDone').onclick = async () => {
-        if (rec.blob) { await putAudio(x.id + 'v', rec.blob); x.voice = true; }
-        x.errs = [...errs]; x.grade = b.querySelector('#mjGrade').value; x.note = val(b, '#mjNote');
-        x.status = 'done'; save(); toast('أُرسل التصحيح'); back();
-      };
+      rec = recorder(tr('سجّل ملاحظة')); b.querySelector('#mjRecHere').appendChild(rec.el);
+      act(b.querySelector('#mjDone'), async () => {
+        await api('treview', { id: x.id, errs: [...errs], grade: b.querySelector('#mjGrade').value, note: val(b, '#mjNote'), voice: rec.blob ? await b64(rec.blob) : null });
+        toast(tr('أُرسل التصحيح')); back();
+      });
     },
   };
 }
@@ -549,36 +488,35 @@ async function review(id) {
 function apply(sec0) {
   let rec; const sec = sec0 || 'm';
   return {
-    title: 'طلب اعتماد ' + (fem(sec) ? 'مقرئة' : 'مقرئ'),
-    html: `<p class="mjlead">يُراجع طلبك ${fem(sec) ? 'لجنةٌ من المقرئات' : 'لجنةٌ من المقرئين'}. يُحجز لك الآن رقم إقراء، وتدخل به مع رقمك السري بعد الاعتماد، فتظهر صفحتك للطلاب.</p>`
-      + card(`<div>القسم:</div>${secPick(sec)}
-        <label>الاسم<input id="apName" class="mjin" placeholder="${fem(sec) ? 'الأستاذة …' : 'الشيخ …'}"></label>
-        <label>الرواية<select id="apRw" class="mjsel">${RIWAYAT.map(r => `<option>${r}</option>`).join('')}</select></label>
-        <label>الإجازة<input id="apIj" class="mjin" placeholder="مثل: إجازة في رواية حفص عن عاصم من طريق الشاطبية"></label>
-        <label>السند<textarea id="apSn" class="mjta" placeholder="سند الإجازة"></textarea></label>
-        <label>صورة الإجازة<input id="apImg" type="file" accept="image/*" class="mjin"></label>
-        <label>الأوقات المتاحة<input id="apTm" class="mjin" placeholder="مثل: بعد الفجر، وبعد العشاء"></label>
-        <div>المستويات التي تستقبلها:</div><div class="mjchecks">${LEVELS.map(l => `<label><input type="checkbox" value="${l}" checked> ${l}</label>`).join('')}</div>
-        <label>عدد المقاعد<input id="apSeats" type="number" min="1" value="10" class="mjin"></label>
-        <div class="mjmuted">تسجيل قصير لتلاوتك تسمعه اللجنة:</div><div id="mjRecHere"></div>
+    title: fem(sec) ? tr('طلب اعتماد مقرئة') : tr('طلب اعتماد مقرئ'),
+    html: `<p class="mjlead">${fem(sec) ? tr('يُراجع طلبك لجنةٌ من المقرئات. يُحجز لك الآن رقم إقراء، وتدخل به مع رقمك السري بعد الاعتماد، فتظهر صفحتك للطلاب.')
+        : tr('يُراجع طلبك لجنةٌ من المقرئين. يُحجز لك الآن رقم إقراء، وتدخل به مع رقمك السري بعد الاعتماد، فتظهر صفحتك للطلاب.')}</p>`
+      + card(`<div>${tr('القسم:')}</div>${secPick(sec)}
+        <label>${tr('الاسم')}<input id="apName" class="mjin" placeholder="${fem(sec) ? tr('الأستاذة …') : tr('الشيخ …')}"></label>
+        <label>${tr('الرواية')}<select id="apRw" class="mjsel">${RIWAYAT.map(r => `<option value="${r}">${tr(r)}</option>`).join('')}</select></label>
+        <label>${tr('الإجازة')}<input id="apIj" class="mjin" placeholder="${tr('مثل: إجازة في رواية حفص عن عاصم من طريق الشاطبية')}"></label>
+        <label>${tr('السند')}<textarea id="apSn" class="mjta" placeholder="${tr('سند الإجازة')}"></textarea></label>
+        <label>${tr('صورة الإجازة')}<input id="apImg" type="file" accept="image/*" class="mjin"></label>
+        <label>${tr('الأوقات المتاحة')}<input id="apTm" class="mjin" placeholder="${tr('مثل: بعد الفجر، وبعد العشاء')}"></label>
+        <div>${tr('المستويات التي تستقبلها:')}</div><div class="mjchecks">${LEVELS.map(l => `<label><input type="checkbox" value="${l}" checked> ${tr(l)}</label>`).join('')}</div>
+        <label>${tr('عدد المقاعد')}<input id="apSeats" type="number" min="1" value="10" class="mjin"></label>
+        <div class="mjmuted">${tr('تسجيل قصير لتلاوتك تسمعه اللجنة:')}</div><div id="mjRecHere"></div>
         ${pinFields()}`)
-      + `<button class="mjbtn wide main" id="apSend">أرسل الطلب إلى اللجنة</button>`,
+      + `<button class="mjbtn wide main" id="apSend">${tr('أرسل الطلب إلى اللجنة')}</button>`,
     bind: b => {
       b.querySelectorAll('[data-sec]').forEach(x => x.onclick = () => { stack.pop(); go(apply, x.dataset.sec); });
-      rec = recorder('سجّل تلاوة قصيرة'); b.querySelector('#mjRecHere').appendChild(rec.el);
-      b.querySelector('#apSend').onclick = async () => {
-        if (!val(b, '#apName') || !val(b, '#apIj')) { toast('اكتب الاسم والإجازة'); return; }
+      rec = recorder(tr('سجّل تلاوة قصيرة')); b.querySelector('#mjRecHere').appendChild(rec.el);
+      act(b.querySelector('#apSend'), async () => {
+        if (!val(b, '#apName') || !val(b, '#apIj')) { toast(tr('اكتب الاسم والإجازة')); return; }
         const p = readPin(b); if (!p) return;
-        const id = 't' + Date.now(), no = nextNo('teacher', allT(), sec);
         const img = b.querySelector('#apImg').files[0];
-        if (img) await putAudio(id + 'i', img);
-        if (rec.blob) await putAudio(id, rec.blob);
-        st.teachers.push({ id, no, sec, name: val(b, '#apName'), riwaya: val(b, '#apRw'), ijaza: val(b, '#apIj'), sanad: val(b, '#apSn') || '—', times: val(b, '#apTm') || '—',
-          levels: [...b.querySelectorAll('.mjchecks input:checked')].map(i => i.value), seats: +latin(val(b, '#apSeats')) || 10,
-          img: !!img, voice: !!rec.blob, date: today(), status: 'pending', pinH: await sha(p) });
-        save(); stack.length = 0;
-        go(doneMsg, `أُرسل طلبك إلى اللجنة. رقم الإقراء المحجوز لك: <b class="mjbigno">${AR(no)}</b><br>احفظه، وتدخل به مع رقمك السري بعد اعتماد اللجنة.`);
-      };
+        if (img && img.size > 10 * 1024 * 1024) { toast(tr('الملف كبير جدًّا')); return; }
+        const r = await api('apply', { sec, name: val(b, '#apName'), riwaya: val(b, '#apRw'), ijaza: val(b, '#apIj'), sanad: val(b, '#apSn'), times: val(b, '#apTm'),
+          levels: [...b.querySelectorAll('.mjchecks input:checked')].map(i => i.value), seats: latin(val(b, '#apSeats')), pin: p,
+          img: img ? await b64(img) : null, voice: rec.blob ? await b64(rec.blob) : null });
+        stack.length = 0;
+        go(doneMsg, tr('أُرسل طلبك إلى اللجنة. رقم الإقراء المحجوز لك: {0}', `<b class="mjbigno">${AR(r.no)}</b>`) + '<br>' + tr('احفظه، وتدخل به مع رقمك السري بعد اعتماد اللجنة.'));
+      });
     },
   };
 }
