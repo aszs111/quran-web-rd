@@ -539,3 +539,7 @@ i.mu-start { background: rgb(var(--mu-start)); } i.mu-mid { background: rgb(var(
 .mjsIco { font-size: 46px; line-height: 1; display: grid; place-items: center; }
 .mjsIco svg { width: 56px; height: 56px; fill: #fff; }
 @media (orientation: landscape) { .mjsBox { flex-direction: row; width: min(92vw, 760px); } .mjsBig { flex: 1; min-height: 42vh; } }
+
+/* أزرار شريط الحساب في المجالس: تغيير الرقم السري، والخروج */
+.mjacctBtns { display: flex; gap: 14px; flex-wrap: wrap; }
+.mjacct #mjPin { color: var(--accent); }

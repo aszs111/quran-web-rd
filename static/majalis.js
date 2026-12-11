@@ -31,7 +31,7 @@ let sess = store.get('majSess', null);   // {lv, token, me}
 const setSess = v => { sess = v; store.set('majSess', v && v.lv === 'owner' ? null : v); };
 const ERR = {
   bad_pin: 'الرقم أو الرقم السري غير صحيح', off: 'هذا الحساب غير مفعّل', rate: 'محاولات كثيرة، حاول بعد ربع ساعة',
-  no_owner: 'لم يُضبط الرقم السري لصاحب المشروع على السيرفر بعد', bad_input: 'تحقق من البيانات المكتوبة',
+  bad_old: 'الرقم السري الحالي غير صحيح', no_owner: 'لم يُضبط الرقم السري لصاحب المشروع على السيرفر بعد', bad_input: 'تحقق من البيانات المكتوبة',
   bad_media: 'التسجيل أو الصورة غير مقبولة', too_big: 'الملف كبير جدًّا', done: 'سبق أن قيّمت', forbidden: 'لا تملك هذه الصلاحية',
   not_found: 'غير موجود', auth: 'انتهت الجلسة، ادخل من جديد', server: 'خطأ في السيرفر', net: 'تعذّر الاتصال بالسيرفر',
 };
@@ -228,10 +228,11 @@ function home() {
 }
 const acctBar = () => {
   const m = sess.me, sec = m.sec;
-  return `<div class="mjacct"><span>${tx(m.name)}${m.no ? ' · ' + AR(m.no) : ''}${sec ? ' · ' + secOf(sec) : ''}</span><button id="mjOut">${tr('خروج من الحساب')}</button></div>`;
+  return `<div class="mjacct"><span>${tx(m.name)}${m.no ? ' · ' + AR(m.no) : ''}${sec ? ' · ' + secOf(sec) : ''}</span><span class="mjacctBtns">${sess.lv !== 'owner' ? `<button id="mjPin">${tr('تغيير الرقم السري')}</button>` : ''}<button id="mjOut">${tr('خروج من الحساب')}</button></span></div>`;
 };
 function bindAcct(b) {
   b.querySelector('#mjOut').onclick = () => { api('logout', {}).catch(() => {}); setSess(null); restart(gate); };
+  const pn = b.querySelector('#mjPin'); if (pn) pn.onclick = () => go(changePin);
 }
 
 function tCard(t, join) {
@@ -252,6 +253,24 @@ const appCard = (a, canDecide) => card(`<div class="mjrow"><b>${esc(a.name)}</b>
     ${canDecide && a.status === 'pending' ? `<div class="mjrow"><button class="mjbtn" data-ok="${a.id}">${tr('اعتمد برقم الإقراء {0}', AR(a.no))}</button><button class="mjbtn ghost" data-no="${a.id}">${tr('اعتذر')}</button></div>` : ''}`);
 const stName = a => a.status === 'off' ? tr('موقوف') : a.status === 'pending' ? tr('بانتظار القبول') : '';
 const secOf = sec => sec === 'all' ? tr('القسمان') : secName(sec);
+
+// تغيير الرقم السري بنفسه (طلب صاحب التطبيق، ١١ ديسمبر ٢٠٢٦): الرقم الحالي ثم الجديد مرتين، ويُخرَج من أجهزته الأخرى
+function changePin() {
+  return {
+    title: tr('تغيير الرقم السري'),
+    html: card(`<label>${tr('الرقم السري الحالي')}<input id="pin0" class="mjin" type="password" inputmode="numeric" autocomplete="current-password"></label>
+        ${pinFields(tr('الرقم السري الجديد'))}`)
+      + `<button class="mjbtn wide main" id="pinGo">${tr('احفظ الرقم الجديد')}</button>`
+      + `<p class="mjnote">${tr('بعد التغيير يُخرَج حسابك من أجهزتك الأخرى احتياطًا، فتدخل فيها بالرقم الجديد.')}</p>`,
+    bind: b => act(b.querySelector('#pinGo'), async () => {
+      const old = latin(val(b, '#pin0')); if (!old) { toast(tr('اكتب رقمك السري الحالي')); return; }
+      const p = readPin(b); if (!p) return;
+      if (p === old) { toast(tr('الرقم الجديد هو نفسه الحالي')); return; }
+      await api('mypin', { old, pin: p });
+      toast(tr('غُيّر رقمك السري')); back();
+    }),
+  };
+}
 
 // صاحب المشروع: إشراف نظري، يرى كل شيء، ولا صلاحية له إلا تعيين المشرف العام وإيقافه (قرار صاحب التطبيق)
 async function ownerHome() {
