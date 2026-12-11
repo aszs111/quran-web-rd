@@ -272,24 +272,24 @@ function changePin() {
   };
 }
 
-// صاحب المشروع: إشراف نظري، يرى كل شيء، ولا صلاحية له إلا تعيين المشرف العام وإيقافه (قرار صاحب التطبيق)
+// صاحب المشروع: إشراف نظري، يرى كل شيء، وصلاحياته: تعيين المشرف العام وإيقافه، وحذف أي حساب (قرارا صاحب التطبيق، ١٠ و١١ ديسمبر ٢٠٢٦)
 async function ownerHome() {
   const o = await api('owner');
   return {
     title: tr('صاحب المشروع'),
-    html: acctBar() + `<p class="mjlead">${tr('إشرافك هنا نظري: ترى كل شيء، والصلاحيات كلها للمشرف العام الذي تعيّنه.')}</p>`
+    html: acctBar() + `<p class="mjlead">${tr('إشرافك هنا نظري: ترى كل شيء، والصلاحيات كلها للمشرف العام الذي تعيّنه.')} ${tr('ولك حذف أي حساب نهائيًّا.')}</p>`
       + `<h3>${tr('نظرة عامة')}</h3>` + statTable(o.stat)
       + `<h3>${tr('المشرف العام')}</h3>` + (o.supervisors.map(v => card(`<div class="mjrow"><b>${esc(v.name)}</b><span class="mjno2">${tr('رقم {0}', AR(v.no))}</span></div>
-          <div class="mjrow"><span class="mjmuted">${secOf(v.sec)}${v.status === 'off' ? ' · ' + tr('موقوف') : ''}</span><button class="mjbtn ghost" data-off="${v.id}">${v.status === 'off' ? tr('فعّل') : tr('أوقف')}</button></div>`)).join('') || `<div class="mjmuted">${tr('لم تعيّن مشرفًا بعد.')}</div>`)
+          <div class="mjrow"><span class="mjmuted">${secOf(v.sec)}${v.status === 'off' ? ' · ' + tr('موقوف') : ''}</span><span class="mjacts"><button class="mjbtn ghost" data-off="${v.id}">${v.status === 'off' ? tr('فعّل') : tr('أوقف')}</button><button class="mjbtn ghost mjdel" data-del="${v.id}" data-name="${esc(v.name)}">${tr('حذف')}</button></span></div>`)).join('') || `<div class="mjmuted">${tr('لم تعيّن مشرفًا بعد.')}</div>`)
       + `<details class="mjcard"><summary>${tr('تعيين مشرف عام')}</summary><label>${tr('الاسم')}<input id="svName" class="mjin"></label>${pinFields(tr('رقمه السري'))}
         <button class="mjbtn wide" id="svAdd">${tr('عيّن المشرف')}</button></details>`
       + `<h3>${tr('أعضاء اللجنة')}</h3>` + (o.committee.map(c => card(`<div class="mjrow"><b>${esc(c.name)}</b><span class="mjno2">${tr('رقم {0}', AR(c.no))}</span></div>
-          <div class="mjmuted">${secName(c.sec)}${c.status === 'off' ? ' · ' + tr('موقوف') : ''}</div>`)).join('') || `<div class="mjmuted">${tr('لم يُضف أحد بعد.')}</div>`)
+          <div class="mjrow"><span class="mjmuted">${secName(c.sec)}${c.status === 'off' ? ' · ' + tr('موقوف') : ''}</span><button class="mjbtn ghost mjdel" data-del="${c.id}" data-name="${esc(c.name)}">${tr('حذف')}</button></div>`)).join('') || `<div class="mjmuted">${tr('لم يُضف أحد بعد.')}</div>`)
       + `<h3>${tr('المقرئون')}</h3>` + o.teachers.map(t => card(`<div class="mjrow"><b>${tx(t.name)}</b><span class="mjno2">${AR(t.no)}</span></div>
-          <div class="mjmuted">${secName(t.sec)} · ${t.status === 'off' ? tr('موقوف') : tr('معتمد')}${t.demo ? ' · ' + tr('تجريبي') : ''}</div>`, 'tap" data-t="' + t.id)).join('')
+          <div class="mjrow"><span class="mjmuted">${secName(t.sec)} · ${t.status === 'off' ? tr('موقوف') : tr('معتمد')}${t.demo ? ' · ' + tr('تجريبي') : ''}</span><button class="mjbtn ghost mjdel" data-del="${t.id}" data-name="${esc(t.name)}">${tr('حذف')}</button></div>`, 'tap" data-t="' + t.id)).join('')
       + `<h3>${tr('الطلاب وتسميعاتهم')}</h3>` + (o.students.map(s => card(`<div class="mjrow"><b>${esc(s.name)}</b><span class="mjno2">${AR(s.no)}</span></div>
           <div class="mjmuted">${secName(s.sec)}${s.tname ? ' · ' + tx(s.tname) : ''}${stName(s) ? ' · ' + stName(s) : ''}</div>
-          <div class="mjmuted">${tr('{0} تسميع، صُحِّح منها {1}', AR(s.nsubs), AR(s.ndone))}</div>`, 'tap" data-st="' + s.id)).join('') || `<div class="mjmuted">${tr('لا طلاب بعد.')}</div>`),
+          <div class="mjrow"><span class="mjmuted">${tr('{0} تسميع، صُحِّح منها {1}', AR(s.nsubs), AR(s.ndone))}</span><button class="mjbtn ghost mjdel" data-del="${s.id}" data-name="${esc(s.name)}">${tr('حذف')}</button></div>`, 'tap" data-st="' + s.id)).join('') || `<div class="mjmuted">${tr('لا طلاب بعد.')}</div>`),
     bind: b => {
       bindAcct(b);
       act(b.querySelector('#svAdd'), async () => {
@@ -299,6 +299,14 @@ async function ownerHome() {
         toast(tr('عُيّن المشرف، ورقمه {0}', AR(r.no))); draw();
       });
       b.querySelectorAll('[data-off]').forEach(x => act(x, async () => { await api('owner/toggle', { id: x.dataset.off }); draw(); }));
+      // الحذف نهائي، فيُسأل قبله (طلب صاحب التطبيق، ١١ ديسمبر ٢٠٢٦)
+      b.querySelectorAll('[data-del]').forEach(x => x.onclick = async e => {
+        e.stopPropagation();
+        if (!confirm(tr('حذف «{0}» نهائيًّا مع كل ما يخصه من تسميعات وتسجيلات وتقييمات؟ لا يمكن التراجع عن هذا.', x.dataset.name))) return;
+        x.disabled = true;
+        try { await api('owner/delete', { id: x.dataset.del }); toast(tr('حُذف «{0}»', x.dataset.name)); draw(); }
+        catch (err) { x.disabled = false; toast(errMsg(err)); }
+      });
       b.querySelectorAll('[data-t]').forEach(x => x.onclick = () => go(profile, x.dataset.t));
       b.querySelectorAll('[data-st]').forEach(x => x.onclick = () => go(ownerStudent, x.dataset.st));
     },

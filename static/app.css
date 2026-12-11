@@ -543,3 +543,7 @@ i.mu-start { background: rgb(var(--mu-start)); } i.mu-mid { background: rgb(var(
 /* أزرار شريط الحساب في المجالس: تغيير الرقم السري، والخروج */
 .mjacctBtns { display: flex; gap: 14px; flex-wrap: wrap; }
 .mjacct #mjPin { color: var(--accent); }
+
+/* زر الحذف في صفحة صاحب المشروع */
+.mjacts { display: flex; gap: 8px; }
+#maj .mjbtn.mjdel { color: #A32D2D; border-color: #E8B4B4; }
