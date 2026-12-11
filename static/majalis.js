@@ -105,7 +105,7 @@ async function ayahs(s, a1, a2) {
   const out = [];
   for (let a = a1; a <= a2; a++) {
     const t = TEXT.get(s + ':' + a); if (!t) continue;
-    out.push({ a, words: t.split(' ')[0].trim().split(/\s+/) });
+    out.push({ a, words: t.split('\u00a0')[0].trim().split(/\s+/) });
   }
   return out;
 }
@@ -566,7 +566,7 @@ async function review(id) {
   let rec;
   return {
     title: tr('تصحيح: {0}', rangeName(x)),
-    html: card(`<div class="mjmuted">${tr('تسجيل {0}:', esc(x.sname || ''))}</div>${player(x.audio)}`)
+    html: card(`<div class="mjmuted">${tr('تسجيل {0}:', esc(x.sname || ''))}</div>${player(x.audio)}`, 'mjstick')
       + `<div class="mjmuted">${tr('استمع، وانقر على كل كلمة فيها خطأ فتُظلَّل (ونقرة ثانية تلغيها):')}</div>` + wordsHTML(x.s, list, errs, true)
       + card(`<label>${tr('تقدير المستوى')}<select id="mjGrade" class="mjsel">${GRADES.map(g => `<option value="${g}" ${g === x.grade ? 'selected' : ''}>${tr(g)}</option>`).join('')}</select></label>
         <textarea id="mjNote" class="mjta" placeholder="${tr('ملاحظة مكتوبة (اختيارية)')}">${esc(x.note || '')}</textarea>
