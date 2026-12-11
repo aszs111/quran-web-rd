@@ -595,6 +595,25 @@ function apply(sec0) {
   };
 }
 
+// ---------- شاشة البداية (طلب صاحب التطبيق، ديسمبر ٢٠٢٦) ----------
+// بعد شعار «مثاني» مباشرة: تبويبان كبيران، «التلاوة» يدخل المصحف بكامل وظائفه، و«مجالس الإقراء» يفتح المجالس.
+// تحت الشعار (z-index 49 والشعار 50) فتظهر حين يختفي، وفوق تنبيه التثبيت وبطاقات البداية فتأتي تلك بعدها.
+// وشاشة اللغات في نسخة إندونيسيا (أول فتح) فوقها، فتُختار اللغة أولًا. ولا تظهر مع رابط صاحب المشروع الخاص.
+function startChooser() {
+  if (ownerLink() || q('#mjStart')) return;
+  const el = document.createElement('div'); el.id = 'mjStart';
+  const ico = q('#hMaj') ? q('#hMaj').innerHTML : '';
+  el.innerHTML = `<button class="xclose" aria-label="${tr('إغلاق')}">✕</button>
+    <div class="mjsBox"><button class="mjsBig" data-go="read"><span class="mjsIco">📖</span><span>${LANG === 'ar' ? 'التلاوة' : tr('تبويب التلاوة')}</span></button>
+    <button class="mjsBig maj" data-go="maj"><span class="mjsIco">${ico}</span><span>${tr('مجالس الإقراء')}</span></button></div>`;
+  document.body.appendChild(el);
+  const done = () => el.remove();
+  el.querySelector('.xclose').onclick = done;
+  el.querySelector('[data-go=read]').onclick = done;
+  el.querySelector('[data-go=maj]').onclick = () => { done(); open(); };
+}
+startChooser();
+
 window.openMajalis = open;
 q('#hMaj').onclick = open;
 // رابط صاحب المشروع الخاص يفتح المجالس مباشرة

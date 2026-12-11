@@ -355,8 +355,8 @@
 <audio id="player" preload="auto"></audio>
 
 <script>
-  // الشاشة الافتتاحية: ثانيتان ثم تختفي
-  setTimeout(function () { var s = document.getElementById('splash'); if (s) { s.className = 'out'; setTimeout(function () { s.remove(); }, 500); } }, 2000);
+  // الشاشة الافتتاحية: ١٫٢ ثانية ثم تختفي (خُفِّضت من ثانيتين بطلب صاحب التطبيق، ديسمبر ٢٠٢٦)، فتظهر شاشة «التلاوة» و«مجالس الإقراء»
+  setTimeout(function () { var s = document.getElementById('splash'); if (s) { s.className = 'out'; setTimeout(function () { s.remove(); }, 500); } }, 1200);
 </script>
 <script src="app.js"></script>
 <script src="majalis.js"></script>

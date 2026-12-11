@@ -526,3 +526,16 @@ i.mu-start { background: rgb(var(--mu-start)); } i.mu-mid { background: rgb(var(
 /* أقسام تُفتح وتُطوى في لوحات المجالس */
 #maj details.mjcard > summary { cursor: pointer; font-weight: 600; color: #1F5C4A; }
 #maj details.mjcard[open] > summary { margin-bottom: 8px; }
+
+/* شاشة البداية في نسخ المجالس: «التلاوة» و«مجالس الإقراء» بعد الشعار */
+#mjStart { position: fixed; inset: 0; z-index: 49; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 24px; }
+#mjStart .xclose { position: absolute; float: none; top: calc(env(safe-area-inset-top) + 12px); left: 12px; margin: 0; }
+.mjsBox { display: flex; flex-direction: column; gap: 20px; width: min(86vw, 420px); }
+.mjsBig { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 26vh; padding: 18px;
+  border: 0; border-radius: 22px; background: var(--accent); color: #fff; font-family: inherit; font-size: 32px; font-weight: 700;
+  box-shadow: 0 6px 18px rgba(31,92,74,.25); cursor: pointer; }
+.mjsBig.maj { background: #C8963E; box-shadow: 0 6px 18px rgba(200,150,62,.3); }
+.mjsBig:active { transform: scale(.98); }
+.mjsIco { font-size: 46px; line-height: 1; display: grid; place-items: center; }
+.mjsIco svg { width: 56px; height: 56px; fill: #fff; }
+@media (orientation: landscape) { .mjsBox { flex-direction: row; width: min(92vw, 760px); } .mjsBig { flex: 1; min-height: 42vh; } }
