@@ -65,13 +65,16 @@ const arDate = d => AR(String(d || '').split('-').reverse().join('/'));
 const latin = s => String(s).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).trim();
 const pinOk = p => /^\d{4,8}$/.test(latin(p));
 
-// مسجّل صوت بسيط: زر تسجيل/إيقاف ومشغّل، وآخر تسجيل في rec.blob
+// مسجّل صوت بسيط: زر تسجيل/إيقاف ومشغّل، وآخر تسجيل في rec.blob.
+// rec.finish() يوقف التسجيل إن كان جاريًا وينتظر اكتماله: يُستدعى قبل كل إرسال، وإلا ضاع تسجيلٌ لم يُضغط له «إيقاف»
+// (كان المقرئ يضغط «أرسل التصحيح» والتسجيل جارٍ فتضيع ملاحظته الصوتية، ديسمبر ٢٠٢٦).
 function recorder(label) {
   const box = document.createElement('div'); box.className = 'mjrec';
   box.innerHTML = `<button class="mjbtn rec">⏺ ${label}</button><span class="mjtime"></span><audio controls hidden></audio>`;
   const btn = box.querySelector('button'), tm = box.querySelector('.mjtime'), au = box.querySelector('audio');
-  const rec = { el: box, blob: null };
-  let mr = null, chunks = [], t0 = 0, tick = 0;
+  let mr = null, chunks = [], t0 = 0, tick = 0, done = null;
+  const rec = { el: box, blob: null,
+    finish: () => mr ? new Promise(ok => { done = ok; try { mr.requestData(); } catch {} mr.stop(); }) : Promise.resolve(rec.blob) };
   btn.onclick = async () => {
     if (mr) { mr.stop(); return; }
     let stream;
@@ -84,6 +87,7 @@ function recorder(label) {
       rec.blob = new Blob(chunks, { type: (mr.mimeType || 'audio/webm').split(';')[0] }); mr = null;
       au.src = URL.createObjectURL(rec.blob); au.hidden = false;
       btn.textContent = '⏺ ' + tr('أعد التسجيل'); btn.classList.remove('on');
+      if (done) { const d = done; done = null; d(rec.blob); }
     };
     mr.start(); t0 = Date.now(); btn.textContent = '⏹ ' + tr('إيقاف'); btn.classList.add('on');
     tick = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); tm.textContent = AR(Math.floor(s / 60)) + ':' + AR(String(s % 60).padStart(2, '0')); }, 250);
@@ -506,6 +510,7 @@ async function newSub(t) {
       ['#mjS', '#mjA1', '#mjA2'].forEach(k => b.querySelector(k).onchange = upd);
       rec = recorder(tr('ابدأ التسجيل')); b.querySelector('#mjRecHere').appendChild(rec.el);
       act(b.querySelector('#mjSend'), async () => {
+        await rec.finish();
         if (!rec.blob) { toast(tr('سجّل تلاوتك أولًا')); return; }
         await api('ssub', { tid: t.id, s: pick.s, a1: pick.a1, a2: pick.a2, audio: await b64(rec.blob) });
         pick = null; toast(tr('أُرسل التسميع إلى {0}', tr(t.name))); restart();
@@ -544,6 +549,7 @@ async function review(id) {
       b.querySelectorAll('.mjw').forEach(w => w.onclick = () => { const k = w.dataset.k; if (errs.has(k)) errs.delete(k); else errs.add(k); w.classList.toggle('err'); });
       rec = recorder(tr('سجّل ملاحظة')); b.querySelector('#mjRecHere').appendChild(rec.el);
       act(b.querySelector('#mjDone'), async () => {
+        await rec.finish();
         await api('treview', { id: x.id, errs: [...errs], grade: b.querySelector('#mjGrade').value, note: val(b, '#mjNote'), voice: rec.blob ? await b64(rec.blob) : null });
         toast(tr('أُرسل التصحيح')); back();
       });
@@ -576,6 +582,7 @@ function apply(sec0) {
       act(b.querySelector('#apSend'), async () => {
         if (!val(b, '#apName') || !val(b, '#apIj')) { toast(tr('اكتب الاسم والإجازة')); return; }
         const p = readPin(b); if (!p) return;
+        await rec.finish();
         const img = b.querySelector('#apImg').files[0];
         if (img && img.size > 10 * 1024 * 1024) { toast(tr('الملف كبير جدًّا')); return; }
         const r = await api('apply', { sec, name: val(b, '#apName'), riwaya: val(b, '#apRw'), ijaza: val(b, '#apIj'), sanad: val(b, '#apSn'), times: val(b, '#apTm'),
