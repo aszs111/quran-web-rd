@@ -453,6 +453,12 @@ i.mu-start { background: rgb(var(--mu-start)); } i.mu-mid { background: rgb(var(
 .mjnote, .mjmuted { color: var(--muted); font-size: 18px; }
 .mjcard { background: #fff; border: 1px solid rgba(31,92,74,.16); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
 .mjcard.mjstick { position: sticky; top: -12px; z-index: 3; box-shadow: 0 4px 10px rgba(0,0,0,.08); }
+.mjfeed { padding: 4px 12px; }
+.mjacct.mjro { background: #FFF4DC; border: 1px solid #E8C877; color: #6B4E16; }
+.mjev { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid rgba(31,92,74,.08); font-size: 19px; }
+.mjev:last-child, .mjfeed details .mjev:last-child { border-bottom: 0; }
+.mjev small { color: var(--muted); white-space: nowrap; font-size: 15px; }
+.mjfeed summary { color: var(--accent); cursor: pointer; padding: 6px 0; }
 .mjcard.tap { cursor: pointer; }
 .mjcard.tap:active { background: #F2F7F4; }
 .mjrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -546,5 +552,5 @@ i.mu-start { background: rgb(var(--mu-start)); } i.mu-mid { background: rgb(var(
 .mjacct #mjPin { color: var(--accent); }
 
 /* زر الحذف في صفحة صاحب المشروع */
-.mjacts { display: flex; gap: 8px; }
+.mjacts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
 #maj .mjbtn.mjdel { color: #A32D2D; border-color: #E8B4B4; }

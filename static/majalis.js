@@ -28,10 +28,11 @@ const LSEP = () => tr('، ');
 
 // ---------- الجلسة والاتصال بالسيرفر ----------
 let sess = store.get('majSess', null);   // {lv, token, me}
-const setSess = v => { sess = v; store.set('majSess', v && v.lv === 'owner' ? null : v); };
+// جلسة صاحب المشروع، وصفحة يعرضها لأحد المشاركين (ro)، لا تُحفظان في المتصفح
+const setSess = v => { sess = v; store.set('majSess', v && (v.lv === 'owner' || v.ro) ? null : v); };
 const ERR = {
   bad_pin: 'الرقم أو الرقم السري غير صحيح', off: 'هذا الحساب غير مفعّل', rate: 'محاولات كثيرة، حاول بعد ربع ساعة',
-  bad_old: 'الرقم السري الحالي غير صحيح', no_owner: 'لم يُضبط الرقم السري لصاحب المشروع على السيرفر بعد', bad_input: 'تحقق من البيانات المكتوبة',
+  bad_old: 'الرقم السري الحالي غير صحيح', view_only: 'هذه صفحة تعرضها بصفتك صاحب المشروع، للعرض فقط', no_owner: 'لم يُضبط الرقم السري لصاحب المشروع على السيرفر بعد', bad_input: 'تحقق من البيانات المكتوبة',
   bad_media: 'التسجيل أو الصورة غير مقبولة', too_big: 'الملف كبير جدًّا', done: 'سبق أن قيّمت', forbidden: 'لا تملك هذه الصلاحية',
   not_found: 'غير موجود', auth: 'انتهت الجلسة، ادخل من جديد', server: 'خطأ في السيرفر', net: 'تعذّر الاتصال بالسيرفر',
 };
@@ -129,7 +130,7 @@ function open() {
     el.querySelector('.mjx').onclick = close;
     el.querySelector('.mjback').onclick = () => { stack.pop(); stack.length ? draw() : close(); };
   }
-  if (sess?.lv !== 'owner') sess = store.get('majSess', null);
+  if (sess?.lv !== 'owner' && !sess?.ro) sess = store.get('majSess', null);
   stack.length = 0; q('#maj').hidden = false;
   go(sess ? home : gate);
 }
@@ -138,25 +139,43 @@ function go(view, arg) { stack.push([view, arg]); draw(); }
 function back() { stack.pop(); draw(); }
 const restart = v => { stack.length = 0; go(v || (sess ? home : gate)); };
 let drawN = 0;
-async function draw() {
+// silent: تحديث في مكانه بلا «جارٍ التحميل» ولا رجوع إلى أعلى الصفحة
+async function draw(silent) {
   const n = ++drawN, [view, arg] = stack[stack.length - 1];
   const body = q('#maj .mjbody');
   q('#maj .mjback').style.visibility = stack.length > 1 ? 'visible' : 'hidden';
-  body.innerHTML = `<div class="mjmuted mjload">${tr('جارٍ التحميل…')}</div>`;
+  if (!silent) body.innerHTML = `<div class="mjmuted mjload">${tr('جارٍ التحميل…')}</div>`;
   let r;
   try { r = await view(arg); }
   catch (e) {
     if (n !== drawN) return;
     if (e instanceof ApiErr && e.message === 'auth') { toast(errMsg(e)); restart(gate); return; }
+    if (silent) { live(); return; }
     q('#maj .mjtitle').textContent = tr('مجالس الإقراء');
     body.innerHTML = card(`<div class="mjlead">${errMsg(e)}</div>`) + `<button class="mjbtn wide" id="mjRetry">${tr('أعد المحاولة')}</button>`;
-    body.querySelector('#mjRetry').onclick = draw; return;
+    body.querySelector('#mjRetry').onclick = () => draw(); return;
   }
   if (n !== drawN) return;
+  const top = body.scrollTop;
   q('#maj .mjtitle').textContent = r.title;
-  body.innerHTML = r.html; body.scrollTop = 0;
+  body.innerHTML = r.html; body.scrollTop = silent ? top : 0;
   if (r.bind) r.bind(body);
+  live();
 }
+// الصفحات الرئيسية تتحدث وحدها كل نصف دقيقة، وعند الرجوع إلى التطبيق (طلب صاحب التطبيق، ١٣ ديسمبر ٢٠٢٦)،
+// إلا إذا كان المستعمل يكتب أو يستمع أو فتح قسمًا مطويًّا، كي لا يضيع ما بيده
+const LIVE_MS = 30000; let liveT = 0;
+const isLive = () => { const v = stack.length && stack[stack.length - 1][0]; return [home, ownerHome, supHome, committeeHome, teacherHome, studentHome].includes(v); };
+function busy() {
+  const b = q('#maj .mjbody'), a = document.activeElement;
+  return !!(b.querySelector('details[open]') || [...b.querySelectorAll('audio')].some(x => !x.paused)
+    || (a && b.contains(a) && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)));
+}
+function live() {
+  clearTimeout(liveT); if (!isLive()) return;
+  liveT = setTimeout(() => { if (q('#maj').hidden || !isLive()) return; if (document.hidden || busy()) live(); else draw(true); }, LIVE_MS);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && q('#maj') && !q('#maj').hidden && isLive() && !busy()) draw(true); });
 // زر يرسل إلى السيرفر: يُعطَّل أثناء الإرسال، ويعرض الخطأ إن وقع
 function act(btn, fn, pendingWho) {
   btn.onclick = async () => {
@@ -228,11 +247,15 @@ function home() {
 }
 const acctBar = () => {
   const m = sess.me, sec = m.sec;
-  return `<div class="mjacct"><span>${tx(m.name)}${m.no ? ' · ' + AR(m.no) : ''}${sec ? ' · ' + secOf(sec) : ''}</span><span class="mjacctBtns">${sess.lv !== 'owner' ? `<button id="mjPin">${tr('تغيير الرقم السري')}</button>` : ''}<button id="mjOut">${tr('خروج من الحساب')}</button></span></div>`;
+  if (sess.ro) return `<div class="mjacct mjro"><span>👁 ${tr('تعرض صفحة {0} بصفتك صاحب المشروع (للعرض فقط)', `<b>${tx(m.name)}</b>${m.no ? ' · ' + AR(m.no) : ''}`)}</span><span class="mjacctBtns"><button id="mjRef">🔄 ${tr('تحديث')}</button><button id="mjOwn">${tr('رجوع إلى صفحتي')}</button></span></div>`;
+  return `<div class="mjacct"><span>${tx(m.name)}${m.no ? ' · ' + AR(m.no) : ''}${sec ? ' · ' + secOf(sec) : ''}</span><span class="mjacctBtns"><button id="mjRef">🔄 ${tr('تحديث')}</button>${sess.lv !== 'owner' ? `<button id="mjPin">${tr('تغيير الرقم السري')}</button>` : ''}<button id="mjOut">${tr('خروج من الحساب')}</button></span></div>`;
 };
 function bindAcct(b) {
+  const own = b.querySelector('#mjOwn');
+  if (own) { b.querySelector('#mjRef').onclick = () => draw(true); own.onclick = () => { const o = sess.back; api('logout', {}).catch(() => {}); setSess(o); restart(); }; return; }
   b.querySelector('#mjOut').onclick = () => { api('logout', {}).catch(() => {}); setSess(null); restart(gate); };
   const pn = b.querySelector('#mjPin'); if (pn) pn.onclick = () => go(changePin);
+  b.querySelector('#mjRef').onclick = () => draw(true);
 }
 
 function tCard(t, join) {
@@ -254,6 +277,46 @@ const appCard = (a, canDecide) => card(`<div class="mjrow"><b>${esc(a.name)}</b>
 const stName = a => a.status === 'off' ? tr('موقوف') : a.status === 'pending' ? tr('بانتظار القبول') : '';
 const secOf = sec => sec === 'all' ? tr('القسمان') : secName(sec);
 
+// سجل المستجدات لصاحب المشروع والمشرف العام (طلب صاحب التطبيق، ١٣ ديسمبر ٢٠٢٦)
+const pad = n => String(n).padStart(2, '0');
+function ago(at) {
+  const m = Math.floor((Date.now() - at) / 60000), d = new Date(at);
+  if (m < 1) return tr('الآن');
+  if (m < 60) return tr('قبل {0} دقيقة', AR(m));
+  if (m < 24 * 60) return tr('قبل {0} ساعة', AR(Math.floor(m / 60)));
+  return arDate(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`) + ' ' + AR(`${pad(d.getHours())}:${pad(d.getMinutes())}`);
+}
+const LVW = { student: 'الطالب', teacher: 'المقرئ', committee: 'عضو اللجنة', supervisor: 'المشرف العام' };
+function evText(e) {
+  const a = tx(e.a || tr('صاحب المشروع')), b = tx(e.b), x = e.x || {};
+  switch (e.kind) {
+    case 'reg': return tr('سجّل {0} طالبًا، واختار {1}', a, b);
+    case 'apply': return tr('تقدّم {0} بطلب اعتماد مقرئًا', a);
+    case 'dec': return x.ok ? tr('اعتمد {0} المقرئ {1}', a, b) : tr('اعتذر {0} عن طلب اعتماد {1}', a, b);
+    case 'join': return (x.ok ? tr('قبل {0} انضمام {1}', a, b) : tr('اعتذر {0} عن انضمام {1}', a, b)) + (x.t && x.t !== e.a ? ' ' + tr('(إلى {0})', tx(x.t)) : '');
+    case 'sub': return tr('أرسل {0} تسميعًا إلى {1}: {2}', a, b, rangeName(x));
+    case 'rev': return tr('صحّح {0} تسميع {1}: {2}', a, b, rangeName(x)) + (x.grade ? ' · ' + tx(x.grade) : '');
+    case 'rate': return tr('قيّم {0} {1}: {2} من ٥', a, b, AR(x.stars || 0));
+    case 'cm': return tr('أضاف {0} {1} إلى اللجنة', a, b);
+    case 'sv': return tr('عُيّن {0} مشرفًا عامًّا', b);
+    case 'tog': return (x.off ? tr('أوقف {0} حساب {1}', a, b) : tr('فعّل {0} حساب {1}', a, b)) + (x.lv ? ` (${tr(LVW[x.lv] || '')})` : '');
+    case 'del': return tr('حذف {0} حساب {1}', a, b) + (x.lv ? ` (${tr(LVW[x.lv] || '')})` : '');
+    default: return '';
+  }
+}
+const evRow = e => `<div class="mjev"><span>${evText(e)}</span><small>${e.sec && e.sec !== 'all' ? secName(e.sec) + ' · ' : ''}${ago(e.at)}</small></div>`;
+const feed = evs => `<h3>${tr('آخر المستجدات')}</h3>` + (evs.length
+  ? card(evs.slice(0, 12).map(evRow).join('') + (evs.length > 12 ? `<details><summary>${tr('المزيد')}</summary>${evs.slice(12).map(evRow).join('')}</details>` : ''), 'mjfeed')
+  : `<div class="mjmuted">${tr('لا مستجدات بعد. يظهر هنا كل ما يجري في المجالس: التسجيل، والتسميع، والتصحيح، والاعتماد.')}</div>`)
+  + `<p class="mjnote">${tr('تتحدث هذه الصفحة وحدها كل نصف دقيقة.')}</p>`;
+// الطلاب وتسميعاتهم: لصاحب المشروع والمشرف العام
+const studentCards = (list, canDel) => list.map(s => card(`<div class="mjrow"><b>${esc(s.name)}</b><span class="mjno2">${AR(s.no)}</span></div>
+    <div class="mjmuted">${secName(s.sec)}${s.tname ? ' · ' + tx(s.tname) : ''}${stName(s) ? ' · ' + stName(s) : ''}</div>
+    <div class="mjrow"><span class="mjmuted">${tr('{0} تسميع، صُحِّح منها {1}', AR(s.nsubs), AR(s.ndone))}</span>${canDel ? `<span class="mjacts">${asBtn(s.id, s.name)}<button class="mjbtn ghost mjdel" data-del="${s.id}" data-name="${esc(s.name)}">${tr('حذف')}</button></span>` : ''}</div>`, 'tap" data-st="' + s.id)).join('') || `<div class="mjmuted">${tr('لا طلاب بعد.')}</div>`;
+const pendCard = x => card(`<div class="mjrow"><b>${rangeName(x)}</b><span class="mjmuted">${arDate(x.date)}</span></div>
+    <div class="mjmuted">${esc(x.sname || '')} ← ${tx(x.tname || '')}</div>`, 'tap" data-rev="' + x.id);
+const P = () => sess.lv === 'owner' ? 'owner/' : 'sup/';
+
 // تغيير الرقم السري بنفسه (طلب صاحب التطبيق، ١١ ديسمبر ٢٠٢٦): الرقم الحالي ثم الجديد مرتين، ويُخرَج من أجهزته الأخرى
 function changePin() {
   return {
@@ -272,24 +335,25 @@ function changePin() {
   };
 }
 
+// زر «ادخل صفحته» لصاحب المشروع (طلب صاحب التطبيق، ١٣ ديسمبر ٢٠٢٦): بلا رقم سري، للعرض فقط
+const asBtn = (id, name) => `<button class="mjbtn ghost" data-as="${id}" data-name="${esc(name)}">${tr('ادخل صفحته')}</button>`;
 // صاحب المشروع: إشراف نظري، يرى كل شيء، وصلاحياته: تعيين المشرف العام وإيقافه، وحذف أي حساب (قرارا صاحب التطبيق، ١٠ و١١ ديسمبر ٢٠٢٦)
 async function ownerHome() {
   const o = await api('owner');
   return {
     title: tr('صاحب المشروع'),
     html: acctBar() + `<p class="mjlead">${tr('إشرافك هنا نظري: ترى كل شيء، والصلاحيات كلها للمشرف العام الذي تعيّنه.')} ${tr('ولك حذف أي حساب نهائيًّا.')}</p>`
-      + `<h3>${tr('نظرة عامة')}</h3>` + statTable(o.stat)
+      + `<h3>${tr('نظرة عامة')}</h3>` + statTable(o.stat) + feed(o.events)
       + `<h3>${tr('المشرف العام')}</h3>` + (o.supervisors.map(v => card(`<div class="mjrow"><b>${esc(v.name)}</b><span class="mjno2">${tr('رقم {0}', AR(v.no))}</span></div>
-          <div class="mjrow"><span class="mjmuted">${secOf(v.sec)}${v.status === 'off' ? ' · ' + tr('موقوف') : ''}</span><span class="mjacts"><button class="mjbtn ghost" data-off="${v.id}">${v.status === 'off' ? tr('فعّل') : tr('أوقف')}</button><button class="mjbtn ghost mjdel" data-del="${v.id}" data-name="${esc(v.name)}">${tr('حذف')}</button></span></div>`)).join('') || `<div class="mjmuted">${tr('لم تعيّن مشرفًا بعد.')}</div>`)
+          <div class="mjrow"><span class="mjmuted">${secOf(v.sec)}${v.status === 'off' ? ' · ' + tr('موقوف') : ''}</span><span class="mjacts">${asBtn(v.id, v.name)}<button class="mjbtn ghost" data-off="${v.id}">${v.status === 'off' ? tr('فعّل') : tr('أوقف')}</button><button class="mjbtn ghost mjdel" data-del="${v.id}" data-name="${esc(v.name)}">${tr('حذف')}</button></span></div>`)).join('') || `<div class="mjmuted">${tr('لم تعيّن مشرفًا بعد.')}</div>`)
       + `<details class="mjcard"><summary>${tr('تعيين مشرف عام')}</summary><label>${tr('الاسم')}<input id="svName" class="mjin"></label>${pinFields(tr('رقمه السري'))}
         <button class="mjbtn wide" id="svAdd">${tr('عيّن المشرف')}</button></details>`
       + `<h3>${tr('أعضاء اللجنة')}</h3>` + (o.committee.map(c => card(`<div class="mjrow"><b>${esc(c.name)}</b><span class="mjno2">${tr('رقم {0}', AR(c.no))}</span></div>
-          <div class="mjrow"><span class="mjmuted">${secName(c.sec)}${c.status === 'off' ? ' · ' + tr('موقوف') : ''}</span><button class="mjbtn ghost mjdel" data-del="${c.id}" data-name="${esc(c.name)}">${tr('حذف')}</button></div>`)).join('') || `<div class="mjmuted">${tr('لم يُضف أحد بعد.')}</div>`)
+          <div class="mjrow"><span class="mjmuted">${secName(c.sec)}${c.status === 'off' ? ' · ' + tr('موقوف') : ''}</span><span class="mjacts">${asBtn(c.id, c.name)}<button class="mjbtn ghost mjdel" data-del="${c.id}" data-name="${esc(c.name)}">${tr('حذف')}</button></span></div>`)).join('') || `<div class="mjmuted">${tr('لم يُضف أحد بعد.')}</div>`)
       + `<h3>${tr('المقرئون')}</h3>` + o.teachers.map(t => card(`<div class="mjrow"><b>${tx(t.name)}</b><span class="mjno2">${AR(t.no)}</span></div>
-          <div class="mjrow"><span class="mjmuted">${secName(t.sec)} · ${t.status === 'off' ? tr('موقوف') : tr('معتمد')}${t.demo ? ' · ' + tr('تجريبي') : ''}</span><button class="mjbtn ghost mjdel" data-del="${t.id}" data-name="${esc(t.name)}">${tr('حذف')}</button></div>`, 'tap" data-t="' + t.id)).join('')
-      + `<h3>${tr('الطلاب وتسميعاتهم')}</h3>` + (o.students.map(s => card(`<div class="mjrow"><b>${esc(s.name)}</b><span class="mjno2">${AR(s.no)}</span></div>
-          <div class="mjmuted">${secName(s.sec)}${s.tname ? ' · ' + tx(s.tname) : ''}${stName(s) ? ' · ' + stName(s) : ''}</div>
-          <div class="mjrow"><span class="mjmuted">${tr('{0} تسميع، صُحِّح منها {1}', AR(s.nsubs), AR(s.ndone))}</span><button class="mjbtn ghost mjdel" data-del="${s.id}" data-name="${esc(s.name)}">${tr('حذف')}</button></div>`, 'tap" data-st="' + s.id)).join('') || `<div class="mjmuted">${tr('لا طلاب بعد.')}</div>`),
+          <div class="mjrow"><span class="mjmuted">${secName(t.sec)} · ${t.status === 'off' ? tr('موقوف') : tr('معتمد')}${t.demo ? ' · ' + tr('تجريبي') : ''}</span><span class="mjacts">${asBtn(t.id, t.name)}<button class="mjbtn ghost mjdel" data-del="${t.id}" data-name="${esc(t.name)}">${tr('حذف')}</button></span></div>`, 'tap" data-t="' + t.id)).join('')
+      + `<h3>${tr('طلبات اعتماد بانتظار المشرف أو اللجنة')}</h3>` + (o.apps.map(a => appCard(a, false)).join('') || `<div class="mjmuted">${tr('لا طلبات جديدة.')}</div>`)
+      + `<h3>${tr('الطلاب وتسميعاتهم')}</h3>` + studentCards(o.students, true),
     bind: b => {
       bindAcct(b);
       act(b.querySelector('#svAdd'), async () => {
@@ -307,13 +371,18 @@ async function ownerHome() {
         try { await api('owner/delete', { id: x.dataset.del }); toast(tr('حُذف «{0}»', x.dataset.name)); draw(); }
         catch (err) { x.disabled = false; toast(errMsg(err)); }
       });
+      b.querySelectorAll('[data-as]').forEach(x => x.onclick = async e => {
+        e.stopPropagation(); x.disabled = true;
+        try { const r = await api('owner/as', { id: x.dataset.as }); setSess({ lv: r.me.lv, token: r.token, me: r.me, ro: true, back: sess }); restart(); }
+        catch (err) { x.disabled = false; toast(errMsg(err)); }
+      });
       b.querySelectorAll('[data-t]').forEach(x => x.onclick = () => go(profile, x.dataset.t));
       b.querySelectorAll('[data-st]').forEach(x => x.onclick = () => go(ownerStudent, x.dataset.st));
     },
   };
 }
 async function ownerStudent(sid) {
-  const d = await api('owner/subs?sid=' + encodeURIComponent(sid)), s = d.student;
+  const d = await api(P() + 'subs?sid=' + encodeURIComponent(sid)), s = d.student;
   return {
     title: s.name,
     html: card(`<div class="mjrow"><b>${esc(s.name)}</b><span class="mjno2">${tr('رقم الطالب')} ${AR(s.no)}</span></div><div class="mjmuted">${secName(s.sec)}</div>`)
@@ -323,16 +392,19 @@ async function ownerStudent(sid) {
   };
 }
 async function ownerSub(id) {
-  const x = await api('owner/sub?id=' + encodeURIComponent(id));
-  const list = await ayahs(x.s, x.a1, x.a2);
+  const x = await api(P() + 'sub?id=' + encodeURIComponent(id));
+  const list = await ayahs(x.s, x.a1, x.a2), canRev = sess.lv === 'supervisor';
   return {
     title: rangeName(x),
+    bind: b => { const r = b.querySelector('#mjRev'); if (r) r.onclick = () => go(review, x.id); },
     html: card(`<div class="mjrow"><b>${esc(x.sname || '')}</b><span class="mjmuted">${arDate(x.date)}</span></div><div class="mjmuted">${tx(x.tname || '')}</div><div class="mjmuted">${tr('تسجيل الطالب:')}</div>${player(x.audio)}`)
       + (x.status === 'done'
         ? card(`<div class="mjrow"><b>${tr('التقييم: {0}', tx(x.grade))}</b><span>${tr('{0} ملاحظة', AR(x.errs.length))}</span></div>
           ${x.note ? `<div>${esc(x.note)}</div>` : ''}${x.voice ? `<div class="mjmuted">${tr('ملاحظة صوتية:')}</div>` + player(x.voice) : ''}`)
         : `<div class="mjcard mjmuted">${tr('لم يُصحَّح بعد.')}</div>`)
-      + wordsHTML(x.s, list, new Set(x.errs), false),
+      + (x.rby ? `<div class="mjmuted">${tr('صحّحه المشرف العام {0}', esc(x.rby))}</div>` : '')
+      + wordsHTML(x.s, list, new Set(x.errs), false)
+      + (canRev ? `<button class="mjbtn wide main" id="mjRev">${x.status === 'done' ? tr('عدّل التصحيح') : tr('صحّح هذا التسميع')}</button>` : ''),
   };
 }
 
@@ -341,8 +413,14 @@ async function supHome() {
   const d = await api('sup'), secs = Object.keys(d.stat);
   return {
     title: tr('المشرف العام'),
-    html: acctBar() + `<h3>${tr('نظرة عامة')}</h3>` + statTable(d.stat)
+    html: acctBar() + `<p class="mjlead">${tr('لك الصلاحيات كاملة: ما للمقرئ (قبول الطلاب وتصحيح التسميعات) وما للجنة (اعتماد المقرئين)، مع إدارة اللجنة والمقرئين.')}</p>`
+      + `<h3>${tr('نظرة عامة')}</h3>` + statTable(d.stat) + feed(d.events)
+      + `<h3>${tr('طلبات الانضمام')}</h3>` + (d.reqs.map(s => card(`<div class="mjrow"><b>${esc(s.name)}</b><span class="mjno2">${AR(s.no)}</span></div>
+          <div class="mjmuted">${tr('يطلب الانضمام إلى {0}', tx(s.tname))} · ${secName(s.sec)}</div>${s.note ? `<div class="mjmuted">${esc(s.note)}</div>` : ''}
+          <div class="mjrow"><button class="mjbtn" data-acc="${s.id}" data-tid="${s.tid}">${tr('اقبل')}</button><button class="mjbtn ghost" data-rej="${s.id}" data-tid="${s.tid}">${tr('اعتذر')}</button></div>`)).join('') || `<div class="mjmuted">${tr('لا طلبات جديدة.')}</div>`)
+      + `<h3>${tr('تسميعات بانتظار التصحيح')}</h3>` + (d.pend.map(pendCard).join('') || `<div class="mjmuted">${tr('لا شيء الآن.')}</div>`)
       + `<h3>${tr('طلبات الاعتماد')}</h3>` + (d.apps.map(a => appCard(a, true)).join('') || `<div class="mjmuted">${tr('لا طلبات جديدة.')}</div>`)
+      + `<h3>${tr('الطلاب وتسميعاتهم')}</h3>` + studentCards(d.students, false)
       + `<h3>${tr('أعضاء اللجنة')}</h3>` + (d.committee.map(c => card(`<div class="mjrow"><b>${esc(c.name)}</b><span class="mjno2">${tr('رقم {0}', AR(c.no))}</span></div>
           <div class="mjrow"><span class="mjmuted">${secName(c.sec)}${c.status === 'off' ? ' · ' + tr('موقوف') : ''}</span><button class="mjbtn ghost" data-off="${c.id}">${c.status === 'off' ? tr('فعّل') : tr('أوقف')}</button></div>`)).join('') || `<div class="mjmuted">${tr('لم يُضف أحد بعد.')}</div>`)
       + `<details class="mjcard"><summary>${tr('إضافة عضو في اللجنة')}</summary><label>${tr('الاسم')}<input id="cmName" class="mjin"></label>
@@ -363,6 +441,10 @@ async function supHome() {
       b.querySelectorAll('[data-off]').forEach(x => act(x, async () => { await api('sup/toggle', { id: x.dataset.off }); draw(); }));
       b.querySelectorAll('[data-ok]').forEach(x => act(x, async () => { const r = await api('sup/decide', { id: x.dataset.ok, ok: true }); toast(tr('اعتُمد برقم الإقراء {0}', AR(r.no))); draw(); }));
       b.querySelectorAll('[data-no]').forEach(x => act(x, async () => { await api('sup/decide', { id: x.dataset.no, ok: false }); draw(); }));
+      b.querySelectorAll('[data-acc]').forEach(x => act(x, async () => { const r = await api('sup/tjoin', { sid: x.dataset.acc, tid: x.dataset.tid, ok: true }); toast(tr('قُبل، ويدخل الآن برقمه {0}', AR(r.no))); draw(true); }));
+      b.querySelectorAll('[data-rej]').forEach(x => act(x, async () => { await api('sup/tjoin', { sid: x.dataset.rej, tid: x.dataset.tid, ok: false }); draw(true); }));
+      b.querySelectorAll('[data-rev]').forEach(x => x.onclick = () => go(review, x.dataset.rev));
+      b.querySelectorAll('[data-st]').forEach(x => x.onclick = () => go(ownerStudent, x.dataset.st));
     },
   };
 }
@@ -553,20 +635,22 @@ async function subView(id) {
     html: card(`<div class="mjrow"><b>${tx(x.tname || '')}</b><span class="mjmuted">${arDate(x.date)}</span></div><div class="mjmuted">${tr('تسجيلك:')}</div>${player(x.audio)}`)
       + (x.status === 'done'
         ? card(`<div class="mjrow"><b>${tr('التقييم: {0}', tx(x.grade))}</b><span>${tr('{0} ملاحظة', AR(x.errs.length))}</span></div>
-          ${x.note ? `<div>${esc(x.note)}</div>` : ''}${x.voice ? `<div class="mjmuted">${tr('ملاحظة صوتية:')}</div>` + player(x.voice) : ''}`)
-          + `<div class="mjmuted">${tr('الكلمات المظللة نبّه عليها {0}:', tWord(sec))}</div>`
+          ${x.note ? `<div>${esc(x.note)}</div>` : ''}${x.voice ? `<div class="mjmuted">${tr('ملاحظة صوتية:')}</div>` + player(x.voice) : ''}
+          ${x.rby ? `<div class="mjmuted">${tr('صحّحه المشرف العام {0}', esc(x.rby))}</div>` : ''}`)
+          + `<div class="mjmuted">${x.rby ? tr('الكلمات المظللة نبّه عليها المشرف العام:') : tr('الكلمات المظللة نبّه عليها {0}:', tWord(sec))}</div>`
         : `<div class="mjcard mjmuted">${tr('بانتظار تصحيح {0}.', tWord(sec))}</div>`)
       + wordsHTML(x.s, list, new Set(x.errs), false),
   };
 }
 async function review(id) {
-  const x = await api('tsub?id=' + encodeURIComponent(id));
+  const sv = sess.lv === 'supervisor';   // المشرف العام يصحح عن المقرئ
+  const x = await api((sv ? 'sup/sub' : 'tsub') + '?id=' + encodeURIComponent(id));
   const list = await ayahs(x.s, x.a1, x.a2);
   const errs = new Set(x.errs);
   let rec;
   return {
     title: tr('تصحيح: {0}', rangeName(x)),
-    html: card(`<div class="mjmuted">${tr('تسجيل {0}:', esc(x.sname || ''))}</div>${player(x.audio)}`, 'mjstick')
+    html: card(`<div class="mjmuted">${tr('تسجيل {0}:', esc(x.sname || ''))}${sv ? ' · ' + tx(x.tname || '') : ''}</div>${player(x.audio)}`, 'mjstick')
       + `<div class="mjmuted">${tr('استمع، وانقر على كل كلمة فيها خطأ فتُظلَّل (ونقرة ثانية تلغيها):')}</div>` + wordsHTML(x.s, list, errs, true)
       + card(`<label>${tr('تقدير المستوى')}<select id="mjGrade" class="mjsel">${GRADES.map(g => `<option value="${g}" ${g === x.grade ? 'selected' : ''}>${tr(g)}</option>`).join('')}</select></label>
         <textarea id="mjNote" class="mjta" placeholder="${tr('ملاحظة مكتوبة (اختيارية)')}">${esc(x.note || '')}</textarea>
@@ -577,7 +661,7 @@ async function review(id) {
       rec = recorder(tr('سجّل ملاحظة')); b.querySelector('#mjRecHere').appendChild(rec.el);
       act(b.querySelector('#mjDone'), async () => {
         await rec.finish();
-        await api('treview', { id: x.id, errs: [...errs], grade: b.querySelector('#mjGrade').value, note: val(b, '#mjNote'), voice: rec.blob ? await b64(rec.blob) : null });
+        await api(sv ? 'sup/review' : 'treview', { id: x.id, errs: [...errs], grade: b.querySelector('#mjGrade').value, note: val(b, '#mjNote'), voice: rec.blob ? await b64(rec.blob) : null });
         toast(tr('أُرسل التصحيح')); back();
       });
     },
